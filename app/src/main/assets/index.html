@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101522">
+  <meta name="description" content="Записывайте круглые видео со снегопадом, сохраняйте и делитесь ими.">
+  <title>SnowCircle — снежный кружок</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="icon.png">
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand"><span class="flake">❄</span><div><h1>SnowCircle</h1><p>Снежный видеокружок</p></div></div>
+      <span class="local">На устройстве</span>
+    </header>
+    <section class="view">
+      <div class="rim" id="rim">
+        <canvas id="canvas" width="720" height="720" aria-label="Предпросмотр видео со снегом"></canvas>
+        <video id="result" playsinline controls hidden></video>
+        <div class="empty" id="empty">
+          <div class="camera-mark">❄</div>
+          <strong>Щёлкни пальцами</strong>
+          <span>И начнётся метель</span>
+        </div>
+      </div>
+      <span class="record-timer" id="timer" hidden><span class="red-dot"></span><span id="seconds">00:00</span><span class="limit">/ 00:20</span></span>
+    </section>
+    <section class="controls">
+      <div id="inputs" class="inputs">
+        <button id="live" class="primary">Включить камеру</button>
+        <button id="choose" class="secondary">Выбрать видео из галереи</button><button id="capture" hidden>Снять видео</button>
+      </div>
+      <input id="videoFile" type="file" accept="video/*" hidden>
+      <input id="captureFile" type="file" accept="video/*" capture="user" hidden>
+      <div id="effects">
+      <div class="setting"><label for="density">Снегопад</label><output id="densityText">65%</output></div>
+      <input id="density" type="range" min="0" max="100" value="65">
+      <div class="range-labels"><span>Лёгкий снег</span><span>Метель</span></div>
+      <div class="setting"><label for="background">Метель на фоне</label><output id="backgroundText">80%</output></div>
+      <input id="background" type="range" min="0" max="100" value="80">
+      <div class="range-labels"><span>Исходный фон</span><span>Зимняя дымка</span></div>
+      <p class="focus-tip" id="focusTip" hidden>Фон отделяется автоматически; если модель недоступна, можно коснуться лица.</p>
+      <div class="snap-panel" id="snapPanel">
+        <div class="setting"><label for="sensitivity">Чувствительность щелчка</label><output id="sensitivityText">Средняя</output></div>
+        <input id="sensitivity" type="range" min="0" max="100" value="60">
+        <p id="snapInfo" role="status">При записи снег начнётся только после щелчка пальцами.</p>
+      </div>
+      <button id="manualSnow" class="secondary snow-trigger" hidden>❄ Запустить снег вручную</button>
+      <button id="previewSnow" class="secondary snow-trigger" hidden>❄ Предпросмотр снега</button>
+      <div class="toggles">
+        <button id="flip" class="secondary" disabled aria-label="Переключить камеру"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h4l2-3h4l2 3h4v11H4z"/><path d="M15.5 13.5a3.5 3.5 0 1 1-3.5-3.5"/><path d="M12 8.5v3h3"/></svg> Камера</button>
+        <button id="replace" class="secondary">Другое видео</button>
+        <button id="mic" class="secondary" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg><span>Звук вкл.</span></button>
+      </div>
+      <button id="start" class="primary" hidden><span class="record-icon"></span><span>Обработать видео</span></button>
+      </div>
+      <div id="actions" hidden>
+        <button class="primary" id="share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg> Поделиться — Viber</button>
+        <div class="actions-row"><button id="download" class="secondary">Скачать видео</button><button id="retake" class="secondary">Изменить эффект</button></div>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite">Включи камеру или выбери готовое видео.</p>
+    </section>
+    <footer>До 20 секунд · круглое видео · без загрузки на сервер<br><small>В Viber отправляется обычным видеофайлом.</small></footer>
+  </main>
+  <video id="source" playsinline muted></video>
+  <video id="importSource" playsinline muted preload="auto"></video>
+  <script src="segmentation/selfie_segmentation.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
