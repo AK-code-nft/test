@@ -79,7 +79,7 @@
           // it does not influence forces, direction, or location.
           const centerY=b.ground-b.z-b.p.w*.42,dist=Math.hypot(b.x-.5,centerY-.5),inView=dist<.50+b.p.w*.28;
           if(inView&&!b.entered){b.entered=true;b.p.cue=progress;b.p.x=clamp(b.x);b.p.y=clamp(centerY);this.stats.entries++}
-          if(b.entered&&!inView&&!b.exited&&((b.p.dir===1&&b.x>1.0)||(b.p.dir===-1&&b.x<0))){b.exited=true;this.stats.exits++}
+          if(b.entered&&!inView&&!b.exited&&((b.p.dir===1&&b.x>1.0)||(b.p.dir===-1&&b.x<0))){b.exited=true;b.p.exit=progress;this.stats.exits++}
         }
         // Soft local encounters in the same depth lane: lambs dodge each
         // other and hop over a neighbour, but keep moving into the landscape.

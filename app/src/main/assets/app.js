@@ -197,6 +197,7 @@ function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'С
 const snowEngine=new SnowEngine(SIZE);
 const sheepSprite=new Image();sheepSprite.src='lamb-atlas.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
+const costumeSprite=new Image();costumeSprite.src='lamb-leather.webp';sheepEngine.altSprite=costumeSprite;
 const winterField=new Image();winterField.src='winter-field.webp';sheepEngine.scene=winterField;
 const soundEngine=new SoundEngine();
 function getAudioContext(){
@@ -215,6 +216,8 @@ async function preparePreviewEffects(){
   try{const c=getAudioContext();await c.resume();return await soundEngine.load(c)?c:null}catch{return null}
 }
 sheepSprite.addEventListener('load',()=>{updateFinalUI()});
+costumeSprite.addEventListener('load',()=>{updateFinalUI()});
+costumeSprite.addEventListener('error',()=>{sheepEngine.altSprite=null;updateFinalUI()});
 sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
@@ -448,6 +451,7 @@ async function openCamera(){
     try{window.AndroidSnow.armNativeCapture();$('captureFile').click();message('Открываю камеру Android…');return}
     catch(e){message('Не удалось открыть камеру Android.',true);return}
   }
+  sheepEngine.newCostumeSeed();
   const req=++requestedVideo;mode='camera';segmentedMaskReady=false;previewEnabled=false;triggerAt=null;setState('loading');stopCamera();unloadImport();initSegmentation();
   if(!navigator.mediaDevices?.getUserMedia){mode=null;setState('idle');message('Живая камера недоступна. Нажми «Снять видео» или выбери ролик из галереи.',true);return}
   try{
@@ -461,6 +465,7 @@ async function openCamera(){
 }
 async function loadImport(selected){
   if(!selected)return;
+  sheepEngine.newCostumeSeed();
   const req=++requestedVideo;stopCamera();unloadImport();releaseSnap();segmentedMaskReady=false;previewEnabled=false;triggerAt=null;mode='import';initSegmentation();setState('loading');message('Открываю видео…');
   try{
     importURL=URL.createObjectURL(selected);imported.muted=true;imported.src=importURL;imported.load();

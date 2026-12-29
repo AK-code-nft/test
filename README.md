@@ -31,3 +31,5 @@ Run the model bundling step in the workflow, followed by `gradle assembleDebug`.
 JavaScript syntax and a mocked media/recording workflow have been checked.
 The Android APK still needs installation and camera, microphone,
 codec, segmentation and snap tests on actual Android hardware.
+
+- Festive finale: all regular lambs have red Santa hats. One random guest in a black leather party costume with shiny decorative chain accessories runs through the scene; its selection remains stable during preview, timeline scrubbing and export of the same clip.

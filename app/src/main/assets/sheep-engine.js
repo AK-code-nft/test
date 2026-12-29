@@ -7,7 +7,7 @@
   const mod=(a,b)=>((a%b)+b)%b;
   class SheepEngine {
     constructor(size,sprite,makeCanvas=()=>document.createElement('canvas')){
-      this.size=size;this.sprite=sprite;
+      this.size=size;this.sprite=sprite;this.costumeSeed=Math.random();
       const make=(w,h=w)=>{const c=makeCanvas();c.width=w;c.height=h;return c};
       const r=rng(9134);
       this.plate=make(384);const g=this.plate.getContext('2d');
@@ -54,7 +54,18 @@
       this.layouts=new Map();
     }
     reset(){}
-    ready(){return !!(this.sprite&&(this.sprite.naturalWidth||this.sprite.width)>0&&this.sprite.complete!==false)}
+    newCostumeSeed(){this.costumeSeed=Math.random()}
+    ready(){const usable=s=>!!(s&&(s.naturalWidth||s.width)>0&&s.complete!==false);return usable(this.sprite)&&(!this.altSprite||usable(this.altSprite))}
+    costumeIndex(count,seconds=5){
+      const items=this.choreography(count,seconds).items;
+      // Exactly one caped guest per clip, chosen once. Prefer a near/middle
+      // lane with a full passage across the aperture during the final scene.
+      const passing=items.filter(p=>p.type!=='drop'&&p.cue>=.08&&p.cue<=.72&&p.exit<=.985);
+      const near=passing.filter(p=>p.lane!==0);
+      const fallback=items.filter(p=>p.type!=='drop'&&p.cue<=.65);
+      const candidates=near.length?near:passing.length?passing:fallback.length?fallback:items;
+      return candidates[Math.min(candidates.length-1,Math.floor(this.costumeSeed*candidates.length))].i;
+    }
     // The transition lasts about 1.35 seconds with the default five-second
     // ending, leaving time for the sheep. Short endings scale proportionally.
     static sweepSeconds(seconds){return Math.min(1.35,Math.max(.05,seconds||5)*.30)}
@@ -135,11 +146,12 @@
       return this.layouts.get(key);
     }
     layout(count,seconds=5){return this.choreography(count,seconds).items}
-    lamb(ctx,x,ground,altitude,w,angle,flip,pose,opacity=1,scaleY=1){
+    lamb(ctx,x,ground,altitude,w,angle,flip,pose,opacity=1,scaleY=1,special=false){
       if(opacity<=0||w<=0)return;
-      const poses=root.LambPoses||(typeof require!=='undefined'?require('./lamb-poses.js'):null);
+      const alt=special&&this.altSprite;
+      const poses=alt?(root.LambLeatherPoses||(typeof require!=='undefined'?require('./lamb-leather-poses.js'):null)):(root.LambPoses||(typeof require!=='undefined'?require('./lamb-poses.js'):null));
       const f=poses?.[pose];if(!f)return;
-      const N=this.size,scale=w*N/390,ww=f.w*scale,hh=f.h*scale,base=f.baseline*scale;
+      const N=this.size,scale=w*N/390*(f.scale||1),ww=f.w*scale,hh=f.h*scale,base=f.baseline*scale;
       const px=x*N,gy=ground*N,foot=gy-altitude*N;
       // Real ground-relative shadows remain on the meadow when a lamb jumps.
       const shade=w*N*(.84+clamp(altitude,0,.4)*.50);
@@ -147,7 +159,7 @@
       ctx.drawImage(this.shadow,px-shade*.5,gy-6,shade,Math.max(4,w*N*.19));ctx.restore();
       ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-base*.51);
       ctx.rotate(angle);ctx.scale((flip?-1:1)*(1+(1-scaleY)*.18),scaleY);
-      ctx.drawImage(this.sprite,f.x,f.y,f.w,f.h,-ww*.5,-base*.49,ww,hh);ctx.restore();
+      ctx.drawImage(alt||this.sprite,f.x,f.y,f.w,f.h,-ww*.5,-base*.49,ww,hh);ctx.restore();
     }
     smallPose(z){
       if(z.altitude>.028){
@@ -175,6 +187,7 @@
       // runs, jumps and lands using different whole-body photographic poses.
       if(t>=1){
         const {poses}=this.choreography(count,seconds).snapshot(reveal);
+        const guest=this.costumeIndex(count,seconds);
         const sec=Math.max(0,age-sweep);
         const q=clamp(reveal/.20),visible=smooth(0,.65,q),settling=smooth(0,.9,q);
         const walk=smooth(.66,.93,reveal),leadWalking=reveal>.66&&reveal<.93;
@@ -191,7 +204,7 @@
             const puff=z.p.w*N*.90,alpha=clamp((1-z.sy)*2.1,0,.38);
             target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.24,puff*1.24,puff*.46);target.restore();
           }
-          this.lamb(target,z.x,z.ground,z.altitude,z.p.w,z.a,z.p.flip,this.smallPose(z),1,z.sy);
+          this.lamb(target,z.x,z.ground,z.altitude,z.p.w,z.a,z.p.flip,this.smallPose(z),1,z.sy,z.p.i===guest);
         }
         lead();
       }
