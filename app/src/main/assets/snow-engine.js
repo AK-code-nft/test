@@ -60,7 +60,7 @@
       return {...spec,canvas:c,offsetX:r()*n,offsetY:r()*n};
     }
     rearMotion(sec,density,rampSeconds){
-      const t=Math.max(0,sec),duration=clamp(rampSeconds,1,8);
+      const t=Math.max(0,sec),duration=clamp(rampSeconds,1,30);
       const growth=smooth(0,duration,t),integral=rampIntegral(t,duration),maxStorm=stormLevel(density);
       const currentDensity=density*(.12+.88*growth);
       const baseWind=7+55*density*.12,extraWind=55*density*.88+285*maxStorm;

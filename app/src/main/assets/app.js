@@ -11,7 +11,7 @@ const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):Math.max(0,(performance.now()-startedAt)/1000)}
 function effectAt(time,onset,duration=.8){return onset===null?0:smoothstep(onset,onset+duration,time)}
-function rampSeconds(){return clamp(Number(ramp.value)||4,1,8)}
+function rampSeconds(){return clamp(Number(ramp.value)||4,1,30)}
 function setTriggerMode(m){
   triggerMode=m;syncTimeline();
 }
