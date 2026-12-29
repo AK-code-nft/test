@@ -135,35 +135,65 @@
       return this.layouts.get(key);
     }
     layout(count,seconds=5){return this.choreography(count,seconds).items}
-    toy(ctx,x,y,w,a,flip,opacity=1,scaleY=1,shadow=true){
+    lamb(ctx,x,ground,altitude,w,angle,flip,pose,opacity=1,scaleY=1){
       if(opacity<=0||w<=0)return;
-      const h=w*(this.sprite.height||this.sprite.naturalHeight)/(this.sprite.width||this.sprite.naturalWidth);
-      ctx.save();ctx.globalAlpha=clamp(opacity);
-      if(shadow)ctx.drawImage(this.shadow,x-w*.45,y+h*.32,w*.90,h*.23);
-      ctx.translate(x,y);ctx.rotate(a);ctx.scale((flip?-1:1)*(1+(1-scaleY)*.42),scaleY);ctx.drawImage(this.sprite,-w/2,-h/2,w,h);ctx.restore()
+      const poses=root.LambPoses||(typeof require!=='undefined'?require('./lamb-poses.js'):null);
+      const f=poses?.[pose];if(!f)return;
+      const N=this.size,scale=w*N/390,ww=f.w*scale,hh=f.h*scale,base=f.baseline*scale;
+      const px=x*N,gy=ground*N,foot=gy-altitude*N;
+      // Real ground-relative shadows remain on the meadow when a lamb jumps.
+      const shade=w*N*(.84+clamp(altitude,0,.4)*.50);
+      ctx.save();ctx.globalAlpha=clamp(opacity)*lerp(.60,.17,clamp(altitude/.43));
+      ctx.drawImage(this.shadow,px-shade*.5,gy-6,shade,Math.max(4,w*N*.19));ctx.restore();
+      ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-base*.51);
+      ctx.rotate(angle);ctx.scale((flip?-1:1)*(1+(1-scaleY)*.18),scaleY);
+      ctx.drawImage(this.sprite,f.x,f.y,f.w,f.h,-ww*.5,-base*.49,ww,hh);ctx.restore();
+    }
+    smallPose(z){
+      if(z.altitude>.028){
+        if(z.vz>.16)return 6;
+        if(z.vz<-.6&&z.altitude<.15)return 8;
+        return 7;
+      }
+      if(z.landed&&z.sy<.96)return 8;
+      return [3,4,5,4][Math.floor(z.gait*1.5)%4];
+    }
+    meadow(ctx,reveal){
+      // The meadow appears only after the snow curtain has fully concealed
+      // the original video. A short dissolve through the blowing powder keeps
+      // the earlier video background entirely unchanged.
+      if(!this.scene||!(this.scene.naturalWidth||this.scene.width))return;
+      ctx.save();ctx.globalAlpha=smooth(0,.27,reveal);ctx.drawImage(this.scene,0,0,this.size,this.size);ctx.restore()
     }
     draw(target,u,count,seconds=5){
       if(!this.ready()||u<=0)return;
-      const N=this.size,{age,t,reveal}=this.timing(u,seconds);
-      this.curtain(target,t,age);this.airbornePowder(target,age,t,reveal,false);this.weather(target,age,t,reveal,false);
-      // The lead lamb appears through the last snow gust, then responds
-      // to the small toys' impacts. The flock is a deterministic physics
-      // simulation: side leaps, top drops, ricochets and actual rolling.
+      const N=this.size,{age,t,reveal,sweep}=this.timing(u,seconds);
+      this.curtain(target,t,age);if(t>=1)this.meadow(target,reveal);
+      this.airbornePowder(target,age,t,reveal,false);this.weather(target,age,t,reveal,false);
+      // A living lamb emerges through the squall. Three natural standing
+      // poses supply independent head/ear movement; the rest of the troupe
+      // runs, jumps and lands using different whole-body photographic poses.
       if(t>=1){
-        const {poses,leadKick,leadLean}=this.choreography(count,seconds).snapshot(reveal);
-        const q=clamp(reveal/.25),visible=smooth(0,.52,q),settling=smooth(0,.75,q),
-          bounce=q>.52?Math.sin(Math.PI*clamp((q-.52)/.48))*.045:0,
-          bigY=lerp(.49,.59,settling)-bounce-leadKick*.022,bigW=lerp(.53,.64,settling);
-        this.toy(target,N*(.5+leadLean*.013),bigY*N,N*bigW,lerp(-.14,.03,settling)+leadLean*.055,false,visible,1-leadKick*.04,settling>.5);
+        const {poses}=this.choreography(count,seconds).snapshot(reveal);
+        const sec=Math.max(0,age-sweep);
+        const q=clamp(reveal/.20),visible=smooth(0,.65,q),settling=smooth(0,.9,q);
+        const walk=smooth(.66,.93,reveal),leadWalking=reveal>.66&&reveal<.93;
+        const leadX=lerp(.48,.73,walk)+.009*Math.sin(sec*2.7),leadGround=.845,
+          leadPose=leadWalking?[3,4,5,4][Math.floor(sec*10)%4]:[0,1,0,2,0,1,2,0][Math.floor(sec*3.1)%8],
+          leadAltitude=leadWalking?.009*Math.abs(Math.sin(sec*19)):.002*Math.sin(sec*3.7);
+        let leadDrawn=false;
+        const lead=()=>{if(leadDrawn)return;leadDrawn=true;
+          this.lamb(target,leadX,leadGround,Math.max(0,leadAltitude),lerp(.365,.455,settling),.018*Math.sin(sec*4),false,leadPose,visible,1+.009*Math.sin(sec*4.8));
+        };
         for(const z of poses){
-          // A little powder from a visible cushioned impact makes the
-          // landing read as a physical hit rather than a sliding sticker.
+          if(z.ground>=leadGround)lead();
           if(z.landed&&z.sy<.94){
-            const puff=z.p.w*N*.90,alpha=clamp((1-z.sy)*2.1,0,.42);
-            target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,(z.y+z.p.r*.72)*N-puff*.22,puff*1.24,puff*.46);target.restore();
+            const puff=z.p.w*N*.90,alpha=clamp((1-z.sy)*2.1,0,.38);
+            target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.24,puff*1.24,puff*.46);target.restore();
           }
-          this.toy(target,z.x*N,z.y*N,z.p.w*N,z.a,z.p.flip,1,z.sy,z.landed);
+          this.lamb(target,z.x,z.ground,z.altitude,z.p.w,z.a,z.p.flip,this.smallPose(z),1,z.sy);
         }
+        lead();
       }
       this.airbornePowder(target,age,t,reveal,true);this.weather(target,age,t,reveal,true)
     }

@@ -137,3 +137,7 @@ canvas{touch-action:pan-y}
 
 .editor-tabs{grid-template-columns:repeat(4,1fr)}
 #soundPanel .setting:not(:first-child){margin-top:8px}
+
+/* A restrained, neutral circle rim, matching the rendered aperture. */
+.rim,.app[data-state="ready"] .rim{border-width:1px;border-color:#c1c5ca;box-shadow:0 6px 26px #0005;background:#101010}
+.rim.recording{border-color:#f85e68;box-shadow:0 0 0 2px #f85e6833,0 6px 26px #0005}

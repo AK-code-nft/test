@@ -1,151 +1,132 @@
-/* Deterministic, fixed-step plush-toy physics for the finale.
-   Coordinates and radii are normalized to the video. A cached trajectory
-   is sampled by video time, so seeking, preview and export agree exactly. */
+/* Open-world, deterministic sheep choreography. Coordinates represent the
+   snow landscape; the video circle is ONLY a camera aperture. No circular
+   walls, confinement, or packing into a screen-shaped pile. */
 (function(root){
   'use strict';
   const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),lerp=(a,b,t)=>a+(b-a)*t;
-  function smooth(a,b,t){t=clamp((t-a)/Math.max(.0001,b-a));return t*t*(3-2*t)}
   function rng(seed){return ()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
-  const STRIDE=5; // x, y, angle, squash, contact
+  const STRIDE=8; // x, ground, altitude, angle, squash, gait, vertical speed, contact
   class FlockPhysics{
     constructor(count,seconds){
       this.count=Math.round(clamp(count,8,42));
-      // Short clips still have physically coherent trajectories; they are
-      // played back slightly faster to fit. Longer endings stay lively.
-      this.seconds=clamp(seconds,2.8,8.65);
+      this.seconds=clamp(seconds,2.7,8.65);
       this.steps=Math.ceil(this.seconds*100);this.dt=this.seconds/this.steps;
       this.stride=this.count*STRIDE;
-      this.frames=new Float32Array((this.steps+1)*this.stride);
-      this.frames.fill(NaN);
-      this.lead=new Float32Array((this.steps+1)*2);
-      this.items=[];this.stats={pairHits:0,floorHits:0,leadHits:0,hops:0,sideEntries:0,topEntries:0};
+      this.frames=new Float32Array((this.steps+1)*this.stride);this.frames.fill(NaN);
+      this.items=[];this.stats={pairHits:0,floorHits:0,hops:0,sideEntries:0,topEntries:0,exits:0,entries:0};
       this.simulate();
     }
     simulate(){
-      const count=this.count,S=this.seconds,dt=this.dt,R=.487,cx=.5,cy=.49,gravity=3.45;
-      const r=rng(5293+count),bodies=[],base=clamp(.205*Math.sqrt(24/count),.142,.235);
+      const count=this.count,S=this.seconds,dt=this.dt,g=3.6,r=rng(8541+count),bodies=[];
       for(let i=0;i<count;i++){
-        const w=base*(.74+r()*.54),rad=w*.40,side=i%5!==0&&i%5!==3,
-          dir=i%2===0?1:-1,fromX=side?(dir>0?-.065-rad:1.065+rad):(.17+r()*.66),
-          fromY=side?(.44+r()*.25):(-.10-rad-r()*.06),
-          vx=side?dir*(.95+r()*.58):((r()-.5)*.88),vy=side?-(1.00+r()*.76):(.20+r()*.52);
-        // Waves rain down across the performance, with a little breathing
-        // space before its end so the toys can bounce, roll and jostle.
-        const spawn=.025+(i/Math.max(1,count-1))*(S*.60)+r()*.07;
-        const item={i,w,r:rad,flip:r()<.5,side,frontLane:i%5<3,spawn:spawn/S,cue:null,x:.5,y:.5};
-        this.items.push(item);this.stats[side?'sideEntries':'topEntries']++;
-        bodies.push({item,x:fromX,y:fromY,vx,vy,a:(r()-.5)*1.6,omega:(side?dir: r()<.5?-1:1)*(2.2+r()*6.0),
-          r:rad,im:1/(rad*rad),spawn,entered:false,active:false,squash:0,contact:-100,
-          hopAt:spawn+.74+r()*.75,hopForce:.68+r()*.53,hopDir:r()<.5?-1:1,hops:i%7===0?2:i%3===0?1:0});
+        const lane=i%3,ground=[.72,.84,.965][lane]+(r()-.5)*.045,
+          w=[.145,.192,.245][lane]*(.80+r()*.36),dir=lane===0?1:lane===1?-1:(i%4<2?1:-1),
+          type=i%7===0?'drop':i%4===0||i%4===2?'hop':'run',
+          speed=(.80+r()*.48)*(lane===0?.89:lane===2?1.045:1),
+          // A falling lamb starts above the landscape; the other lambs
+          // emerge from OUTSIDE the camera window, not inside the circle.
+          x=type==='drop'?.27+r()*.46:(dir>0?-.065-w*.60:1.065+w*.60),
+          vx=dir*(type==='drop'?.15:speed),z=type==='drop'?ground+.12:0,
+          vz=type==='drop'?-.14:.0,
+          spawn=.02+(i/Math.max(1,count-1))*Math.max(.5,S-.72)+r()*.045;
+        const p={i,w,r:w*.38,flip:dir<0,dir,lane,ground,type,spawn:spawn/S,cue:null,x:.5,y:.5};
+        this.items.push(p);this.stats[type==='drop'?'topEntries':'sideEntries']++;
+        bodies.push({p,x,ground,z,vx,vz,targetVx:dir*speed,spawn,active:false,
+          a:type==='drop'?(r()-.5)*.65:0,omega:type==='drop'?(r()-.5)*2.5:0,
+          squish:0,gait:r()*6,contact:-100,hopAt:spawn+(type==='hop'?.22+.30*r():.54+.53*r()),
+          hops:type==='hop'?2:i%5===1?1:0,hopForce:.89+r()*.60,rolled:false,rollUntil:-100,entered:false,exited:false});
       }
-      let leadKick=0,leadLean=0;
-      const circleHit=(b,nx,ny,bounce,friction,time,kind)=>{
-        const vn=b.vx*nx+b.vy*ny;if(vn<=0)return;
-        b.vx-=(1+bounce)*vn*nx;b.vy-=(1+bounce)*vn*ny;
-        // A tangential impulse transfers lateral motion to rolling spin.
-        const tx=-ny,ty=nx,vt=b.vx*tx+b.vy*ty+b.omega*b.r;
-        const ft=clamp(vt*.28,-friction*vn,friction*vn);
-        b.vx-=ft*tx;b.vy-=ft*ty;b.omega-=2*ft/b.r;
-        b.contact=time;
-        if(vn>.14){b.squash=Math.max(b.squash,clamp(vn*.105,0,.24));this.stats[kind]++}
-        return vn;
-      };
       for(let step=0;step<=this.steps;step++){
-        const time=step*dt,progress=time/S,visibleLead=smooth(0,.14,progress),leadR=.175*visibleLead,
-          leadX=.5+leadLean*.014,leadY=.610-leadKick*.018;
-        leadKick*=Math.exp(-dt*7);leadLean*=Math.exp(-dt*6);
+        const time=step*dt,progress=time/S;
         for(const b of bodies){
           if(time+1e-8<b.spawn)continue;
           if(!b.active)b.active=true;
           if(step>0){
-            if(b.hops&&time>=b.hopAt&&time-b.contact<.13&&b.entered&&time<S-.29){
-              b.vy=Math.min(b.vy,-b.hopForce);b.vx+=b.hopDir*(.21+.08*b.hops);
-              b.omega+=b.hopDir*(2.5+.7*b.hops);b.hops--;b.hopAt=time+.46+r()*.30;
-              b.squash=Math.max(b.squash,.13);this.stats.hops++;
+            // A running gait is animated separately from the trajectory.
+            // Horizontal velocity is gently driven, never reflected by the
+            // framing crop. After a landing, the animal continues forward.
+            const drive=b.p.type==='drop'&&b.contact<0?b.p.dir*.17:b.targetVx;
+            b.vx+= (drive-b.vx)*Math.min(1,dt*3.1);
+            if(b.hops&&time>=b.hopAt&&b.z<.018&&time<S-.10){
+              b.vz=Math.max(b.vz,b.hopForce);b.z=.002;b.hops--;b.hopAt=time+.46+r()*.42;
+              b.omega=(b.p.dir>0?1:-1)*(.65+r()*.75);
+              this.stats.hops++;
             }
-            b.vy+=gravity*dt;b.vx*=Math.exp(-dt*.16);b.vy*=Math.exp(-dt*.09);
-            b.omega*=Math.exp(-dt*(time-b.contact<.10?1.9:.32));
-            b.omega=clamp(b.omega,-15,15);b.x+=b.vx*dt;b.y+=b.vy*dt;b.a+=b.omega*dt;
-            b.squash*=Math.exp(-dt*16);
-          }
-          const dd=Math.hypot(b.x-cx,b.y-cy);
-          if(dd<=R-b.r*.38)b.entered=true;
-          if(b.item.cue===null&&dd<=R+b.r*.55){b.item.cue=progress;b.item.x=clamp(b.x);b.item.y=clamp(b.y)}
-        }
-        // Three iterations are cheap at 42 bodies and avoid deep overlaps
-        // when a wave of toys lands simultaneously. Soft toy silhouettes
-        // use disks slightly smaller than their sprites.
-        for(let iter=0;iter<3;iter++){
-          for(let i=0;i<count;i++){
-            const a=bodies[i];if(!a.active||!a.entered)continue;
-            for(let j=i+1;j<count;j++){
-              const b=bodies[j];if(!b.active||!b.entered)continue;
-              let dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy,min=a.r+b.r;
-              if(d2>=min*min)continue;
-              const d=Math.sqrt(Math.max(1e-9,d2)),nx=d2<1e-9?1:dx/d,ny=d2<1e-9?0:dy/d,sum=a.im+b.im;
-              const correction=Math.max(0,min-d-.001)*.78/sum;
-              a.x-=nx*correction*a.im;a.y-=ny*correction*a.im;b.x+=nx*correction*b.im;b.y+=ny*correction*b.im;
-              const rvx=b.vx-a.vx,rvy=b.vy-a.vy,vn=rvx*nx+rvy*ny;if(vn>=0)continue;
-              const impulse=-(1+(vn<-.28?.45:.06))*vn/sum;
-              a.vx-=impulse*nx*a.im;a.vy-=impulse*ny*a.im;b.vx+=impulse*nx*b.im;b.vy+=impulse*ny*b.im;
-              const tx=-ny,ty=nx,vt=rvx*tx+rvy*ty-a.omega*a.r-b.omega*b.r,
-                jt=clamp(-vt/(3*sum),-.30*impulse,.30*impulse);
-              a.vx-=jt*tx*a.im;a.vy-=jt*ty*a.im;b.vx+=jt*tx*b.im;b.vy+=jt*ty*b.im;
-              a.omega-=2*jt*a.im/a.r;b.omega-=2*jt*b.im/b.r;
-              a.contact=b.contact=time;
-              if(vn<-.22){a.squash=Math.max(a.squash,clamp(-vn*.073,0,.18));b.squash=Math.max(b.squash,clamp(-vn*.073,0,.18));this.stats.pairHits++}
-            }
-          }
-          for(const b of bodies){
-            if(!b.active)continue;
-            // A rounded snow bowl: the inward normal naturally guides toys
-            // that land near the rim toward the centre instead of freezing.
-            let dx=b.x-cx,dy=b.y-cy,d=Math.hypot(dx,dy);
-            if(b.entered&&dy>-.12&&d>R-b.r){
-              const nx=dx/d,ny=dy/d;b.x=cx+nx*(R-b.r);b.y=cy+ny*(R-b.r);
-              circleHit(b,nx,ny,Math.hypot(b.vx,b.vy)>.29?.43:.02,.40,time,'floorHits');
-            }
-            // The lead lamb is an anchored obstacle in the rear lane.
-            // Foreground toys pass in front of it and collect at the bottom.
-            // Impacts visibly nudge it, and approaching small toys tumble
-            // off its rounded shape instead of passing straight through.
-            if(b.entered&&!b.item.frontLane&&leadR>.025){
-              dx=b.x-leadX;dy=b.y-leadY;d=Math.hypot(dx,dy);const min=leadR+b.r*.84;
-              if(d<min){
-                const nx=d>.00003?dx/d:(b.item.i%2?1:-1),ny=d>.00003?dy/d:0;
-                b.x+=nx*(min-d)*.91;b.y+=ny*(min-d)*.91;
-                const hit=circleHit(b,-nx,-ny,.46,.25,time,'leadHits');
-                if(hit>.12){leadKick=clamp(leadKick+hit*.17,0,1);leadLean=clamp(leadLean-nx*hit*.18,-1,1)}
+            const air=b.z>.002||b.vz>.005;
+            if(air){b.vz-=g*dt;b.z+=b.vz*dt;}
+            if(b.z<0){
+              const hit=-b.vz;b.z=0;b.vz=hit>.45?hit*.26:0;
+              if(hit>.22){b.contact=time;b.squish=Math.max(b.squish,clamp(hit*.09,0,.19));this.stats.floorHits++}
+              // A few of the airborne lambs make a playful little tumble,
+              // then right themselves and run along the ground.
+              if(b.p.type==='drop'&&!b.rolled&&b.p.i%2===0&&hit>.4){
+                b.rolled=true;b.rollUntil=time+.41;b.omega=b.p.dir*12;b.vx*=.78;
               }
             }
-            // A toy initially outside the circle must be allowed to jump
-            // into it. If crowded out, the snowbank gently contains it.
-            if(b.y>.99){b.y=.99;b.vy=-Math.abs(b.vy)*.35;b.contact=time}
-            if(b.x<-.22){b.x=-.22;b.vx=Math.abs(b.vx)*.6}
-            if(b.x>1.22){b.x=1.22;b.vx=-Math.abs(b.vx)*.6}
-            b.vx=clamp(b.vx,-2.8,2.8);b.vy=clamp(b.vy,-2.8,3.8);
+            b.x+=b.vx*dt;b.gait+=Math.abs(b.vx)*dt*7.7;
+            // Keep body rotations natural when not in a deliberately playful
+            // tumble. Easing back to the upright orientation avoids snapping.
+            if(time<b.rollUntil){b.a+=b.omega*dt;}
+            else if(b.z>.025){b.a+=b.omega*dt;b.omega*=Math.exp(-dt*2.7);b.a=clamp(b.a,-.62,.62)}
+            else{
+              const upright=Math.atan2(Math.sin(b.a),Math.cos(b.a));b.a=upright*Math.exp(-dt*13);
+              b.omega*=Math.exp(-dt*9);
+            }
+            b.squish*=Math.exp(-dt*17);
+            b.ground+=(b.p.ground-b.ground)*Math.min(1,dt*1.1);
+          }
+          // The circular aperture is consulted for SOUND TIMING ONLY;
+          // it does not influence forces, direction, or location.
+          const centerY=b.ground-b.z-b.p.w*.42,dist=Math.hypot(b.x-.5,centerY-.5),inView=dist<.50+b.p.w*.28;
+          if(inView&&!b.entered){b.entered=true;b.p.cue=progress;b.p.x=clamp(b.x);b.p.y=clamp(centerY);this.stats.entries++}
+          if(b.entered&&!inView&&!b.exited&&((b.p.dir===1&&b.x>1.0)||(b.p.dir===-1&&b.x<0))){b.exited=true;this.stats.exits++}
+        }
+        // Soft local encounters in the same depth lane: lambs dodge each
+        // other and hop over a neighbour, but keep moving into the landscape.
+        // No frame-dependent barriers or screen-edge repulsion.
+        for(let i=0;i<count;i++){
+          const a=bodies[i];if(!a.active)continue;
+          for(let j=i+1;j<count;j++){
+            const b=bodies[j];if(!b.active||Math.abs(a.ground-b.ground)>.064||Math.abs(a.z-b.z)>.10)continue;
+            const dx=b.x-a.x,span=(a.p.w+b.p.w)*.34,overlap=span-Math.abs(dx);
+            if(overlap<=0)continue;
+            const sign=dx>=0?1:-1;
+            // Move slightly in depth if going opposite ways, as real animals
+            // pass in front of one another instead of rebounding off a wall.
+            if(a.p.dir!==b.p.dir){a.ground-=.024*dt*9;b.ground+=.024*dt*9}
+            else{
+              a.x-=sign*overlap*.055;b.x+=sign*overlap*.055;
+              const rear=sign*a.p.dir>0?a:b;
+              rear.vx*=.985;
+            }
+            if(time-a.contact>.22&&time-b.contact>.22&&a.z<.013&&b.z<.013){
+              const hopper=a.p.i%2?a:b;hopper.vz=Math.max(hopper.vz,.52);hopper.z=.002;
+              hopper.contact=time;hopper.squish=.085;this.stats.pairHits++;
+            }
           }
         }
-        for(const b of bodies){if(!b.active)continue;const off=step*this.stride+b.item.i*STRIDE;
-          this.frames[off]=b.x;this.frames[off+1]=b.y;this.frames[off+2]=b.a;
-          this.frames[off+3]=b.squash;this.frames[off+4]=time-b.contact<.10?1:0;
+        for(const b of bodies){
+          if(!b.active)continue;
+          const i=step*this.stride+b.p.i*STRIDE,F=this.frames;
+          F[i]=b.x;F[i+1]=b.ground;F[i+2]=b.z;F[i+3]=b.a;F[i+4]=b.squish;F[i+5]=b.gait;F[i+6]=b.vz;F[i+7]=time-b.contact<.10?1:0;
         }
-        this.lead[step*2]=leadKick;this.lead[step*2+1]=leadLean;
       }
-      for(const p of this.items)if(p.cue===null)p.cue=clamp(p.spawn+.09,0,.94);
+      // Only a valid visible entry produces a bleat. Test fixtures assert
+      // every requested animal actually enters even at the shortest duration.
+      for(const p of this.items)if(p.cue===null)p.cue=clamp(p.spawn+.13,0,.95);
     }
     snapshot(progress){
       const f=clamp(progress)*this.steps,a=Math.min(this.steps,Math.floor(f)),b=Math.min(this.steps,a+1),q=f-a,poses=[];
       for(const p of this.items){
         const i=a*this.stride+p.i*STRIDE,j=b*this.stride+p.i*STRIDE,F=this.frames;
         if(!Number.isFinite(F[i]))continue;
-        const k=Number.isFinite(F[j])?q:0;
-        poses.push({p,x:lerp(F[i],F[j],k),y:lerp(F[i+1],F[j+1],k),a:lerp(F[i+2],F[j+2],k),
-          sy:1-lerp(F[i+3],F[j+3],k),landed:F[i+4]>.5});
+        const k=Number.isFinite(F[j])?q:0,get=l=>lerp(F[i+l],F[j+l],k);
+        const x=get(0),ground=get(1),altitude=get(2),angleBase=F[i+3],angleDelta=Math.atan2(Math.sin(F[j+3]-angleBase),Math.cos(F[j+3]-angleBase));
+        if(x<-.5||x>1.5||ground-altitude<-.5)continue; // render cull, not physics
+        poses.push({p,x,ground,altitude,y:ground-altitude,a:angleBase+angleDelta*k,sy:1-get(4),gait:get(5),vz:get(6),landed:F[i+7]>.5});
       }
-      // Depth-sort: toys in front pass naturally over those higher in snow.
-      poses.sort((a,b)=>(a.y+a.p.r*.3)-(b.y+b.p.r*.3));
-      return {poses,leadKick:lerp(this.lead[a*2],this.lead[b*2],q),leadLean:lerp(this.lead[a*2+1],this.lead[b*2+1],q)}
+      poses.sort((a,b)=>a.ground-b.ground);
+      return {poses}
     }
   }
   root.FlockPhysics=FlockPhysics;if(typeof module!=='undefined')module.exports=FlockPhysics;

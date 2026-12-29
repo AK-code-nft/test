@@ -195,8 +195,9 @@ window.addEventListener('resize',()=>{if(state==='ready'&&mode==='import'){frame
 function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
 
 const snowEngine=new SnowEngine(SIZE);
-const sheepSprite=new Image();sheepSprite.src='sheep.webp';
+const sheepSprite=new Image();sheepSprite.src='lamb-atlas.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
+const winterField=new Image();winterField.src='winter-field.webp';sheepEngine.scene=winterField;
 const soundEngine=new SoundEngine();
 function getAudioContext(){
   if(!audioContext){const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)throw Error('Audio unavailable');audioContext=new Ctx({latencyHint:'interactive'})}
@@ -320,8 +321,9 @@ function draw(now){
   // Never copy video frames through canvas or WebAudio in the preview path.
   const directPreview=mode==='import'&&state==='ready'&&imported===previewVideo&&previewVideo.readyState>=2&&previewVideo.videoWidth>0;
   ctx.clearRect(0,0,SIZE,SIZE);
-  if(!directPreview){ctx.fillStyle='#101522';ctx.fillRect(0,0,SIZE,SIZE)}
-  ctx.save();ctx.beginPath();ctx.arc(SIZE/2,SIZE/2,SIZE/2,0,Math.PI*2);ctx.clip();
+  if(!directPreview){ctx.fillStyle='#101010';ctx.fillRect(0,0,SIZE,SIZE)}
+  const aperture=SIZE/2-2;
+  ctx.save();ctx.beginPath();ctx.arc(SIZE/2,SIZE/2,aperture,0,Math.PI*2);ctx.clip();
   const drawn=directPreview?true:drawCropped(ctx,activeVideo,SIZE,mirror);
   if(!drawn){const g=ctx.createRadialGradient(320,270,5,320,270,530);g.addColorStop(0,'#2d4d70');g.addColorStop(1,'#101522');ctx.fillStyle=g;ctx.fillRect(0,0,SIZE,SIZE)}
   const finalCovered=drawn&&mode==='import'&&finalEnabled&&sheepEngine.ready()&&(state==='ready'||state==='recording')&&sheepEngine.coverage(finalProgress(imported.currentTime),finalSeconds());
@@ -347,6 +349,16 @@ function draw(now){
   if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds());
   if(snowAge!==null&&snowAge>0&&!finalCovered)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
+  // A clean neutral circular video rim (not a messenger-specific interface).
+  // The actual shared attachment is still a standard square video file.
+  ctx.save();ctx.lineWidth=2;ctx.strokeStyle='rgba(236,239,241,.62)';
+  ctx.beginPath();ctx.arc(SIZE/2,SIZE/2,aperture-1,0,Math.PI*2);ctx.stroke();
+  if(drawn&&(mode==='import'||state==='recording')){
+    const progress=clamp(sourceSec/Math.max(.05,captureLimit/1000));
+    if(progress>.002){ctx.lineWidth=3.0;ctx.strokeStyle='rgba(255,255,255,.92)';
+      ctx.lineCap='round';ctx.beginPath();ctx.arc(SIZE/2,SIZE/2,aperture-1,-Math.PI/2,-Math.PI/2+progress*Math.PI*2);ctx.stroke()}
+  }
+  ctx.restore();
   if(drawn&&mode==='import'&&soundEngine.active&&((state==='recording'&&!imported.paused)||(state==='ready'&&editorPlaying)))soundEngine.update(sourceSec,effectConfig());
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();
