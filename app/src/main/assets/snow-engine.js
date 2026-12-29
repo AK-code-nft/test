@@ -6,13 +6,18 @@
   function rng(seed){return ()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
   const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
   const TAU=Math.PI*2;
+  const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
+  // Fine snow stays fine at low intensity; the top range is a distinct
+  // wind-driven blizzard rather than just a slightly larger particle count.
+  const stormLevel=d=>smooth(.48,1,d);
+  const population=d=>.18*d+.82*Math.pow(d,2.4);
   const specs=[
     // counts, diameter, fall speed, lateral drift, optical opacity, focus.
-    {count:410,diam:[3.0,7.2],fall:[24,65],drift:[-20,21],opacity:[.21,.66],focus:0,depth:.48},
-    {count:185,diam:[5,13],fall:[42,115],drift:[-32,32],opacity:[.26,.77],focus:1,depth:.83},
-    {count:110,diam:[4.8,13.8],fall:[65,153],drift:[-38,38],opacity:[.22,.73],focus:1,depth:1.04},
-    {count:42,diam:[9,24],fall:[110,244],drift:[-60,48],opacity:[.16,.52],focus:2,depth:1.47},
-    {count:12,diam:[23,60],fall:[160,335],drift:[-90,65],opacity:[.08,.27],focus:3,depth:2.05}
+    {count:1390,diam:[4.8,11.0],fall:[33,97],drift:[-32,32],opacity:[.36,.91],focus:0,depth:.48},
+    {count:495,diam:[8.0,18.5],fall:[50,145],drift:[-48,48],opacity:[.40,.95],focus:1,depth:.83},
+    {count:345,diam:[8.0,21.0],fall:[75,187],drift:[-65,65],opacity:[.33,.92],focus:1,depth:1.04},
+    {count:100,diam:[15,36],fall:[122,285],drift:[-80,80],opacity:[.26,.68],focus:2,depth:1.47},
+    {count:21,diam:[28,60],fall:[170,370],drift:[-120,80],opacity:[.14,.36],focus:3,depth:2.05}
   ];
   class SnowEngine{
     constructor(size,makeCanvas=()=>document.createElement('canvas')){
@@ -69,20 +74,25 @@
     position(p,sec,density){
       // Gravity dominates. Wind picks up at high intensity, with slow gusts and
       // per-flake turbulence flowing continuously instead of identical diagonals.
-      const wind=9+96*Math.pow(density,2.4);
+      const storm=stormLevel(density);
+      const wind=7+55*density+285*storm;
       const drift=(p.drift+wind*p.depth*p.windBias);
       const wave=p.freq*sec+p.phase, wave2=(p.freq*.73)*sec+p.phase2;
-      const gust=18*p.depth*Math.sin(sec*.53+p.phase2);
-      const x=this.wrap(p.x+drift*sec+p.ax*Math.sin(wave)+gust+7*Math.sin(sec*1.9+p.phase));
-      const y=this.wrap(p.y+p.fall*sec+p.ay*Math.sin(wave2));
-      const vx=drift+p.ax*p.freq*Math.cos(wave)+9.54*p.depth*Math.cos(sec*.53+p.phase2)+13.3*Math.cos(sec*1.9+p.phase);
-      const vy=p.fall+p.ay*p.freq*.73*Math.cos(wave2);
+      // A slow shared gust plus smaller individual vortices means coherent
+      // storm direction with irregular surges, not parallel constant velocities.
+      const gustAmp=18+105*storm;
+      const gust=gustAmp*p.depth*Math.sin(sec*.84+p.phase2*.22);
+      const turbulence=(7+20*storm)*Math.sin(sec*1.9+p.phase);
+      const x=this.wrap(p.x+drift*sec+p.ax*Math.sin(wave)+gust+turbulence);
+      const y=this.wrap(p.y+p.fall*sec+p.ay*(1+storm)*Math.sin(wave2));
+      const vx=drift+p.ax*p.freq*Math.cos(wave)+gustAmp*.84*p.depth*Math.cos(sec*.84+p.phase2*.22)+(7+20*storm)*1.9*Math.cos(sec*1.9+p.phase);
+      const vy=p.fall+p.ay*(1+storm)*p.freq*.73*Math.cos(wave2);
       return {x,y,vx,vy};
     }
     drawGroup(g,index,sec,density,progress,multiplier=1){
       if(density<=0||progress<=0||multiplier<=0)return;
       const list=this.groups[index];
-      const requested=clamp(density*multiplier)*list.length;
+      const storm=stormLevel(density),requested=clamp(population(density)*multiplier)*list.length;
       const last=Math.min(list.length,Math.ceil(requested));
       const margin=65;
       g.save();
@@ -90,20 +100,30 @@
         const p=list[i],{x,y,vx,vy}=this.position(p,sec,density);
         if(x<-margin||y<-margin||x>this.size+margin||y>this.size+margin)continue;
         const tumble=.89+.11*Math.cos(sec*p.brightnessRate+p.lightPhase);
-        const alpha=p.opacity*tumble*progress*clamp(requested-i);
+        const alpha=p.opacity*tumble*progress*clamp(requested-i)*(.80+.20*storm);
         if(alpha<.012)continue;
-        // Nearly round flakes with random aspect and tumbling. For a few near
-        // flakes an optically small second exposure gives real short motion blur.
+        // Soft irregular clusters. Small particles are batched without per-particle
+        // transform saves; near particles can tumble with a short optical exposure.
         const sprite=this.atlas[p.focus][p.shape];
-        const radius=p.diam*.5,angle=p.rot+p.spin*sec;
-        g.save();g.translate(x,y);g.rotate(angle);
-        const w=2*radius*p.aspect,h=2*radius/p.aspect;
-        if(index>=2&&index<=3){
-          const dx=-(vx*.011),dy=-(vy*.011),rx=dx*Math.cos(angle)+dy*Math.sin(angle),ry=-dx*Math.sin(angle)+dy*Math.cos(angle);
-          g.globalAlpha=alpha*.24;g.drawImage(sprite,-w/2+rx,-h/2+ry,w,h);
-          g.globalAlpha=alpha*.78;
-        }else g.globalAlpha=alpha;
-        g.drawImage(sprite,-w/2,-h/2,w,h);g.restore();
+        const radius=p.diam*(.36+.14*storm),angle=p.rot+p.spin*sec;
+        const diameter=radius*2,w=diameter*p.aspect,h=diameter/p.aspect;
+        const blurFactor=storm*(.35+.65*Math.sin(p.phase)*Math.sin(p.phase));
+        const trailX=Math.min(diameter*.62,Math.abs(vx)*.011)*blurFactor;
+        const trailY=Math.min(diameter*.35,Math.abs(vy)*.011)*blurFactor;
+        if(index<3){
+          g.globalAlpha=alpha;
+          // Different exposure lengths make the fine storm powder move across
+          // the image as soft grains and short dashes, not identical "rice".
+          g.drawImage(sprite,x-(w+trailX)/2,y-(h+trailY)/2,w+trailX,h+trailY);
+        }else{
+          g.save();g.translate(x,y);g.rotate(angle);
+          if(storm>.18&&index===3){
+            const dx=-vx*.012*blurFactor,dy=-vy*.012*blurFactor,rx=dx*Math.cos(angle)+dy*Math.sin(angle),ry=-dx*Math.sin(angle)+dy*Math.cos(angle);
+            g.globalAlpha=alpha*.27;g.drawImage(sprite,-w/2+rx,-h/2+ry,w,h);
+            g.globalAlpha=alpha*.78;
+          }else g.globalAlpha=alpha;
+          g.drawImage(sprite,-w/2,-h/2,w,h);g.restore();
+        }
       }
       g.restore();
     }
@@ -121,12 +141,12 @@
       target.drawImage(this.rear,0,0,s,s);
     }
     front(target,sec,density,progress,hasMask){
-      if(!hasMask)this.drawGroup(target,0,sec,density,progress,.80);
+      if(!hasMask){this.drawGroup(target,0,sec,density,progress,.80);this.drawGroup(target,1,sec,density,progress,.60)}
       // A restrained foreground leaves the face readable, with flakes crossing
       // it naturally. No face-shaped smearing or particle avoidance.
       this.drawGroup(target,2,sec,density,progress);
-      this.drawGroup(target,3,sec,density,progress,.85);
-      this.drawGroup(target,4,sec,density,progress,.70);
+      this.drawGroup(target,3,sec,density,progress,.95);
+      this.drawGroup(target,4,sec,density,progress,.90);
     }
   }
   root.SnowEngine=SnowEngine;
