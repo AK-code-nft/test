@@ -92,12 +92,12 @@
         <div id="finalPanel" hidden>
           <div class="final-heading">
             <img class="sheep-icon" src="sheep.webp" alt="">
-            <div class="final-title"><strong>Овечки</strong><span>Метель, прыжки и гора игрушек</span></div>
+            <div class="final-title"><strong>Овечки</strong><span>Прыжки, кувырки и гора овечек</span></div>
             <button id="finalToggle" type="button" class="final-switch" role="switch" aria-label="Финал с овечками" aria-checked="false"><span></span></button>
           </div>
           <div id="finalSettings" hidden>
-            <div class="setting"><label for="finalDuration">Длительность финала</label><output id="finalDurationText">4 с</output></div>
-            <input id="finalDuration" type="range" min="2" max="10" step=".5" value="4">
+            <div class="setting"><label for="finalDuration">Длительность финала</label><output id="finalDurationText">5 с</output></div>
+            <input id="finalDuration" type="range" min="2" max="10" step=".5" value="5">
             <div class="setting"><label for="sheepCount">Количество овечек</label><output id="sheepCountText">28</output></div>
             <input id="sheepCount" type="range" min="8" max="42" step="1" value="28">
             <button id="previewFinal" class="secondary" type="button">▶ Смотреть финал</button>
@@ -135,6 +135,7 @@
   <script src="segmentation/selfie_segmentation.js"></script>
   <script src="snow-engine.js"></script>
   <script src="snap-engine.js"></script>
+  <script src="flock-physics.js"></script>
   <script src="sheep-engine.js"></script>
   <script src="sound-engine.js"></script>
   <script src="app.js"></script>

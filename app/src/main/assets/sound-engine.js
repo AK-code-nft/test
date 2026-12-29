@@ -26,7 +26,7 @@
     const main={id:'big',time:begin+rest*.045,variant:0,rate:.96,pan:0,weight:1.12,end};
     return [main,...c.layout.map((p,i)=>{
       // One and only one call per small toy, timed to its arrival in the image.
-      const t=begin+rest*(p.spawn+p.duration*.29);
+      const t=begin+rest*(p.cue??(p.spawn+(p.duration||0)*.29));
       // The voices differ in source performance, not merely pitch; several
       // foreground calls are emphasized so the group retains a recognisable
       // series of bleats rather than a continuous wall of noise.

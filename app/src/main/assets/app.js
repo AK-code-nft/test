@@ -15,7 +15,7 @@ function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,ca
 function effectAt(time,onset,duration=.8){return onset===null?0:smoothstep(onset,onset+duration,time)}
 function rampSeconds(){return clamp(Number(ramp.value)||4,1,30)}
 function onsetTime(){return triggerMode==='manual'?selectedSnowTime:autoTime}
-function finalSeconds(){return Math.max(.05,Math.min(captureLimit/1000,clamp(Number($('finalDuration').value)||4,2,10)))}
+function finalSeconds(){return Math.max(.05,Math.min(captureLimit/1000,clamp(Number($('finalDuration').value)||5,2,10)))}
 function finalStart(){return Math.max(0,captureLimit/1000-finalSeconds())}
 function finalProgress(t){return finalEnabled?clamp((t-finalStart())/finalSeconds()):0}
 function canExport(){return onsetTime()!==null||(finalEnabled&&sheepEngine.ready())}
@@ -207,7 +207,7 @@ function effectConfig(){
   return {snowOnset:(state==='recording'||state==='processing')?(effectStartTime??exportOnset):onsetTime(),
     windVolume:Number($('windVolume').value)/100,sheepVolume:Number($('sheepVolume').value)/100,
     front:Number(density.value)/100,rear:Number(background.value)/100,ramp:rampSeconds(),
-    finalOn:finalEnabled,finalStart:finalStart(),finalDuration:finalSeconds(),finalSweep:SheepEngine.sweepSeconds(finalSeconds()),layout:finalEnabled?sheepEngine.layout(count):[]}
+    finalOn:finalEnabled,finalStart:finalStart(),finalDuration:finalSeconds(),finalSweep:SheepEngine.sweepSeconds(finalSeconds()),layout:finalEnabled?sheepEngine.layout(count,finalSeconds()):[]}
 }
 function wantsEffects(){const c=effectConfig();return (c.windVolume>0&&(c.snowOnset!==null||c.finalOn))||(c.sheepVolume>0&&c.finalOn)}
 async function preparePreviewEffects(){

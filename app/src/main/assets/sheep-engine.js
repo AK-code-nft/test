@@ -55,10 +55,10 @@
     }
     reset(){}
     ready(){return !!(this.sprite&&(this.sprite.naturalWidth||this.sprite.width)>0&&this.sprite.complete!==false)}
-    // The transition lasts about 1.2 seconds with the default four-second
+    // The transition lasts about 1.35 seconds with the default five-second
     // ending, leaving time for the sheep. Short endings scale proportionally.
-    static sweepSeconds(seconds){return Math.min(1.35,Math.max(.05,seconds||4)*.30)}
-    timing(u,seconds){const dur=Math.max(.05,seconds||4),age=clamp(u)*dur;const sweep=SheepEngine.sweepSeconds(dur);return {age,sweep,t:clamp(age/sweep),reveal:clamp((age-sweep)/Math.max(.001,dur-sweep))}}
+    static sweepSeconds(seconds){return Math.min(1.35,Math.max(.05,seconds||5)*.30)}
+    timing(u,seconds){const dur=Math.max(.05,seconds||5),age=clamp(u)*dur;const sweep=SheepEngine.sweepSeconds(dur);return {age,sweep,t:clamp(age/sweep),reveal:clamp((age-sweep)/Math.max(.001,dur-sweep))}}
     coverage(u,seconds){return this.timing(u,seconds).t>=1}
     noise(field,x,y){
       const n=field.n,v=field.values;const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
@@ -122,63 +122,48 @@
       }
       ctx.restore()
     }
-    layout(count){
-      count=Math.round(clamp(count,8,42));if(this.layouts.has(count))return this.layouts.get(count);
-      const r=rng(723+count),rows=[{n:9,y:.92,w:.20},{n:8,y:.81,w:.19},{n:7,y:.70,w:.18},{n:6,y:.60,w:.165},{n:6,y:.50,w:.15},{n:6,y:.42,w:.14}];
-      const items=[];
-      for(let row=0;row<rows.length&&items.length<count;row++){
-        const spec=rows[row],n=Math.min(spec.n,count-items.length),half=Math.min(.38,Math.sqrt(Math.max(.02,.25-(spec.y-.5)**2))-.045)*(row>2?.76:1);
-        for(let j=0;j<n;j++){
-          const x=.5+((n===1?0:j/(n-1)*2-1)*half)+(r()-.5)*.079;
-          const y=spec.y+(r()-.5)*.078;
-          items.push({x,y,w:spec.w*(.67+r()*.64),a:(r()-.5)*1.9,fromX:clamp(x+(r()-.5)*.68,.04,.96),fromRot:(r()-.5)*9,flip:r()<.5,depth:row,spawn:0,duration:0,hop:r(),sway:(r()-.5)*.20,fallOrigin:-.18-r()*.20});
-        }
+    choreography(count,seconds=5){
+      count=Math.round(clamp(count,8,42));
+      const dur=Math.max(.05,seconds||5),key=count+'|'+Math.round(dur*1000);
+      if(!this.layouts.has(key)){
+        const Physics=root.FlockPhysics||(typeof require!=='undefined'?require('./flock-physics.js'):null);
+        const sim=new Physics(count,dur-SheepEngine.sweepSeconds(dur));
+        this.layouts.set(key,sim);
+        // Avoid retaining simulations for every slider position.
+        while(this.layouts.size>4)this.layouts.delete(this.layouts.keys().next().value);
       }
-      for(let i=0;i<items.length;i++){
-        items[i].spawn=.035+(i/Math.max(1,items.length-1))*.58+r()*.041;
-        items[i].duration=.25+r()*.075;
-      }
-      this.layouts.set(count,items);return items
+      return this.layouts.get(key);
     }
+    layout(count,seconds=5){return this.choreography(count,seconds).items}
     toy(ctx,x,y,w,a,flip,opacity=1,scaleY=1,shadow=true){
       if(opacity<=0||w<=0)return;
       const h=w*(this.sprite.height||this.sprite.naturalHeight)/(this.sprite.width||this.sprite.naturalWidth);
       ctx.save();ctx.globalAlpha=clamp(opacity);
       if(shadow)ctx.drawImage(this.shadow,x-w*.45,y+h*.32,w*.90,h*.23);
-      ctx.translate(x,y);ctx.rotate(a);ctx.scale(flip?-1:1,scaleY);ctx.drawImage(this.sprite,-w/2,-h/2,w,h);ctx.restore()
+      ctx.translate(x,y);ctx.rotate(a);ctx.scale((flip?-1:1)*(1+(1-scaleY)*.42),scaleY);ctx.drawImage(this.sprite,-w/2,-h/2,w,h);ctx.restore()
     }
-    // Fall, tumble, then two smaller bounces. Both phase and resting position
-    // are functions of source-video time, so scrubbing/export match.
-    pose(p,t){
-      if(t>=1)return {x:p.x,y:p.y,a:p.a,sy:1,landed:true};
-      if(t<.68){
-        const q=clamp(t/.68),e=q*q;
-        return {x:lerp(p.fromX,p.x,q)+(p.sway||0)*Math.sin(Math.PI*q),y:lerp(p.fallOrigin??-.22,p.y,e),a:lerp(p.fromRot,p.a,q),sy:1,landed:false}
-      }
-      const z=clamp((t-.68)/.32),second=z>.66,k=second?(z-.66)/.34:z/.66,amplitude=(second?.022:.092)*(p.hop*.6+.7);
-      const arc=4*k*(1-k);
-      return {x:p.x+arc*(second?.012:.035)*(p.flip?-1:1),y:p.y-arc*amplitude,a:p.a+arc*(second?.14:.43)*(p.flip?-1:1),sy:1-(second?.08:.18)*Math.exp(-k*13),landed:true}
-    }
-    draw(target,u,count,seconds=4){
+    draw(target,u,count,seconds=5){
       if(!this.ready()||u<=0)return;
       const N=this.size,{age,t,reveal}=this.timing(u,seconds);
       this.curtain(target,t,age);this.airbornePowder(target,age,t,reveal,false);this.weather(target,age,t,reveal,false);
-      // The large sheep appears where the person was, through the moving
-      // snow after the source has been fully concealed, rather than falling
-      // in from an unrelated edge of the frame. The small flock rains down.
+      // The lead lamb appears through the last snow gust, then responds
+      // to the small toys' impacts. The flock is a deterministic physics
+      // simulation: side leaps, top drops, ricochets and actual rolling.
       if(t>=1){
-        const q=clamp(reveal/.25),visible=smooth(0,.52,q),settling=smooth(0,.75,q);
-        const bounce=q>.52?Math.sin(Math.PI*clamp((q-.52)/.48))*.045:0;
-        const bigY=lerp(.49,.59,settling)-bounce,bigW=lerp(.53,.64,settling);
-        this.toy(target,N*.5,bigY*N,N*bigW,lerp(-.14,.03,settling),false,visible,1,settling>.5);
-        const settled=[],falling=[];
-        for(const p of this.layout(count)){
-          const f=(reveal-p.spawn)/p.duration;if(f<=0)continue;
-          if(f>=1)settled.push(p);else falling.push({p,f})
+        const {poses,leadKick,leadLean}=this.choreography(count,seconds).snapshot(reveal);
+        const q=clamp(reveal/.25),visible=smooth(0,.52,q),settling=smooth(0,.75,q),
+          bounce=q>.52?Math.sin(Math.PI*clamp((q-.52)/.48))*.045:0,
+          bigY=lerp(.49,.59,settling)-bounce-leadKick*.022,bigW=lerp(.53,.64,settling);
+        this.toy(target,N*(.5+leadLean*.013),bigY*N,N*bigW,lerp(-.14,.03,settling)+leadLean*.055,false,visible,1-leadKick*.04,settling>.5);
+        for(const z of poses){
+          // A little powder from a visible cushioned impact makes the
+          // landing read as a physical hit rather than a sliding sticker.
+          if(z.landed&&z.sy<.94){
+            const puff=z.p.w*N*.90,alpha=clamp((1-z.sy)*2.1,0,.42);
+            target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,(z.y+z.p.r*.72)*N-puff*.22,puff*1.24,puff*.46);target.restore();
+          }
+          this.toy(target,z.x*N,z.y*N,z.p.w*N,z.a,z.p.flip,1,z.sy,z.landed);
         }
-        // Already settled toys first, moving toys on top for natural occlusion.
-        for(const p of settled)this.toy(target,p.x*N,p.y*N,p.w*N,p.a,p.flip,1,1,true);
-        for(const {p,f} of falling){const z=this.pose(p,f);this.toy(target,z.x*N,z.y*N,p.w*N,z.a,p.flip,1,z.sy,z.landed)}
       }
       this.airbornePowder(target,age,t,reveal,true);this.weather(target,age,t,reveal,true)
     }
