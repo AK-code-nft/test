@@ -8,6 +8,8 @@ import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.View;
@@ -42,13 +44,16 @@ public final class CaptureActivity extends ComponentActivity {
     private static final long LIMIT_MS=60_000L;
     private static final int BG=0xff101522, PANEL=0xff222d40, LIGHT=0xffb3deff;
     private PreviewView previewView;
+    private FrameLayout previewCircle;
+    private final Handler ui=new Handler(Looper.getMainLooper());
     private TextView clock, hint;
     private Button record, flip, cancel;
     private ProcessCameraProvider provider;
     private VideoCapture<Recorder> videoCapture;
     private Recording recording;
     private File output;
-    private boolean front=true, stopping=false, discard=false;
+    private boolean front=true, stopping=false, discard=false, switching=false, cameraReady=false;
+    private int bindGeneration=0;
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private GradientDrawable rounded(int c, int radius){
         GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));return d;
@@ -67,10 +72,9 @@ public final class CaptureActivity extends ComponentActivity {
         TextView title=label("SnowCircle",23,Color.WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title,new LinearLayout.LayoutParams(-1,dp(48)));
         FrameLayout stage=new FrameLayout(this);
         root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
-        FrameLayout circle=new FrameLayout(this);circle.setBackground(rounded(PANEL,1000));circle.setClipToOutline(true);
+        FrameLayout circle=new FrameLayout(this);previewCircle=circle;circle.setBackground(rounded(PANEL,1000));circle.setClipToOutline(true);
         circle.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View view,Outline outline){outline.setOval(0,0,view.getWidth(),view.getHeight());}});
-        previewView=new PreviewView(this);previewView.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);previewView.setScaleType(PreviewView.ScaleType.FILL_CENTER);
-        circle.addView(previewView,new FrameLayout.LayoutParams(-1,-1));
+        createPreview();
         stage.addView(circle,new FrameLayout.LayoutParams(0,0,Gravity.CENTER));
         stage.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,orr,ob)->{
             int size=Math.min(r-l,bt-t);
@@ -82,40 +86,93 @@ public final class CaptureActivity extends ComponentActivity {
         hint=label("Открываю камеру…",16,0xffc7d4e5);root.addView(hint,new LinearLayout.LayoutParams(-1,dp(68)));
         record=button("●  Начать запись",LIGHT,BG);record.setEnabled(false);root.addView(record,new LinearLayout.LayoutParams(-1,dp(60)));
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,dp(54));rowLp.topMargin=dp(10);root.addView(row,rowLp);
-        flip=button("Сменить камеру",PANEL,Color.WHITE);flip.setEnabled(false);LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1);left.rightMargin=dp(8);row.addView(flip,left);
+        flip=button("↻  Задняя",PANEL,Color.WHITE);flip.setEnabled(false);LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1);left.rightMargin=dp(8);row.addView(flip,left);
         cancel=button("Отмена",PANEL,Color.WHITE);row.addView(cancel,new LinearLayout.LayoutParams(0,-1,1));
         setContentView(root);
         record.setOnClickListener(v->{if(recording==null)startRecording();else stopRecording(false);});
-        flip.setOnClickListener(v->{if(recording==null&&provider!=null){front=!front;bind();}});
+        flip.setOnClickListener(v->{if(recording==null&&provider!=null&&!switching)bind(!front,true);});
         cancel.setOnClickListener(v->cancelCapture());
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){fail("Нет разрешения на камеру.");return;}
         ListenableFuture<ProcessCameraProvider> ready=ProcessCameraProvider.getInstance(this);
         ready.addListener(()->{
             if(isFinishing()||isDestroyed())return;
-            try{provider=ready.get();if(!provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA))front=false;bind();}
+            try{
+                provider=ready.get();
+                front=getPreferences(MODE_PRIVATE).getBoolean("front",true);
+                if(!provider.hasCamera(front?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA))front=!front;
+                bind(front,false);
+            }
             catch(Exception e){fail("Не удалось запустить камеру: "+e.getClass().getSimpleName());}
         },ContextCompat.getMainExecutor(this));
     }
-    private void bind(){
-        record.setEnabled(false);flip.setEnabled(false);
+    private void createPreview(){
+        if(previewView!=null){
+            previewView.getPreviewStreamState().removeObservers(this);
+            previewCircle.removeView(previewView);
+        }
+        previewView=new PreviewView(this);
+        previewView.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
+        previewView.setScaleType(PreviewView.ScaleType.FILL_CENTER);
+        previewCircle.addView(previewView,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private void bind(boolean requestedFront,boolean isSwitch){
+        if(provider==null||recording!=null||isFinishing()||isDestroyed())return;
+        final boolean previous=front;
+        final int generation=++bindGeneration;
+        switching=true;cameraReady=false;record.setEnabled(false);flip.setEnabled(false);
+        hint.setText(requestedFront?"Открываю переднюю камеру…":"Открываю заднюю камеру…");
         try{
-            CameraSelector selector=front?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA;
-            if(!provider.hasCamera(selector)){front=!front;selector=front?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA;}
+            CameraSelector requested=requestedFront?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA;
+            if(!provider.hasCamera(requested))throw new IllegalStateException("Нет такой камеры");
+            provider.unbindAll();createPreview();
+        }catch(Exception e){recoverBind(previous,requestedFront,isSwitch,generation);return;}
+        // Let Camera2 release the previous session and give PreviewView a new surface.
+        previewView.post(()->ui.postDelayed(()->attemptBind(requestedFront,previous,isSwitch,generation,Quality.HD,false),isSwitch?260:70));
+    }
+    private void attemptBind(boolean requestedFront,boolean previous,boolean isSwitch,int generation,Quality quality,boolean retry){
+        if(generation!=bindGeneration||isFinishing()||isDestroyed())return;
+        try{
             provider.unbindAll();
+            CameraSelector selector=requestedFront?CameraSelector.DEFAULT_FRONT_CAMERA:CameraSelector.DEFAULT_BACK_CAMERA;
             int rotation=previewView.getDisplay()==null?Surface.ROTATION_0:previewView.getDisplay().getRotation();
             Preview preview=new Preview.Builder().setTargetRotation(rotation).build();
             preview.setSurfaceProvider(previewView.getSurfaceProvider());
-            Recorder recorder=new Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD,FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))).build();
+            Recorder recorder=new Recorder.Builder().setQualitySelector(QualitySelector.from(quality,FallbackStrategy.lowerQualityOrHigherThan(quality))).build();
             videoCapture=VideoCapture.withOutput(recorder);videoCapture.setTargetRotation(rotation);
             provider.bindToLifecycle(this,selector,preview,videoCapture);
-            boolean audio=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
-            hint.setText(audio?"Щёлкни пальцами во время записи.\nМетель добавится при обработке.":"Микрофон недоступен. Снег можно включить вручную при обработке.");
-            record.setEnabled(true);
-            flip.setEnabled(provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)&&provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA));
-        }catch(Exception e){fail("Камера недоступна: "+e.getClass().getSimpleName());}
+            front=requestedFront;flip.setText(front?"↻  Задняя":"↻  Передняя");
+            getPreferences(MODE_PRIVATE).edit().putBoolean("front",front).apply();
+            previewView.getPreviewStreamState().observe(this,stream->{
+                if(generation!=bindGeneration||isFinishing()||recording!=null)return;
+                if(stream==PreviewView.StreamState.STREAMING){
+                    switching=false;cameraReady=true;record.setEnabled(true);enableFlip();
+                    boolean audio=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+                    hint.setText((front?"Передняя камера":"Задняя камера")+(audio?" · Щёлкни пальцами при записи.":" · Микрофон недоступен."));
+                }
+            });
+            // A stalled preview remains recoverable rather than leaving controls disabled.
+            ui.postDelayed(()->{
+                if(generation!=bindGeneration||!switching||isFinishing()||isDestroyed())return;
+                if(!retry){previewView.getPreviewStreamState().removeObservers(this);attemptBind(requestedFront,previous,isSwitch,generation,Quality.SD,true);}
+                else recoverBind(previous,requestedFront,isSwitch,generation);
+            },4500);
+        }catch(Exception e){
+            if(!retry)ui.postDelayed(()->attemptBind(requestedFront,previous,isSwitch,generation,Quality.SD,true),220);
+            else recoverBind(previous,requestedFront,isSwitch,generation);
+        }
+    }
+    private void enableFlip(){
+        try{flip.setEnabled(!switching&&recording==null&&provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)&&provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA));}
+        catch(Exception e){flip.setEnabled(false);}
+    }
+    private void recoverBind(boolean previous,boolean requestedFront,boolean isSwitch,int generation){
+        if(generation!=bindGeneration||isFinishing()||isDestroyed())return;
+        if(isSwitch&&previous!=requestedFront){front=previous;bind(previous,false);return;}
+        switching=false;cameraReady=false;record.setEnabled(false);enableFlip();
+        hint.setText("Не удалось открыть камеру. Попробуй другую.");
     }
     private void startRecording(){
-        if(videoCapture==null||recording!=null)return;
+        if(videoCapture==null||recording!=null||!cameraReady||switching)return;
         try{
             File dir=new File(getCacheDir(),"snowcircle-captures");
             if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("Нет папки записи");
@@ -126,7 +183,7 @@ public final class CaptureActivity extends ComponentActivity {
             FileOutputOptions options=new FileOutputOptions.Builder(output).setDurationLimitMillis(LIMIT_MS).build();
             PendingRecording pending=videoCapture.getOutput().prepareRecording(this,options);
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)pending=pending.withAudioEnabled();
-            discard=false;stopping=false;record.setEnabled(false);flip.setEnabled(false);
+            discard=false;stopping=false;record.setEnabled(false);flip.setEnabled(false);flip.setText("Камера зафиксирована");
             recording=pending.start(ContextCompat.getMainExecutor(this),event->{
                 if(event instanceof VideoRecordEvent.Start){if(!stopping){record.setText("■  Закончить");record.setEnabled(true);hint.setText("Запись идёт. Щёлкни пальцами!");}}
                 long seconds=Math.min(60,event.getRecordingStats().getRecordedDurationNanos()/1_000_000_000L);
@@ -148,5 +205,6 @@ public final class CaptureActivity extends ComponentActivity {
     private void cancelCapture(){if(recording!=null){stopRecording(true);}else{setResult(RESULT_CANCELED);finish();}}
     private void fail(String message){Intent data=new Intent();data.putExtra("error",message);setResult(RESULT_CANCELED,data);finish();}
     @Override public void onBackPressed(){cancelCapture();}
+    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override protected void onStop(){if(recording!=null&&!stopping)stopRecording(false);super.onStop();}
 }

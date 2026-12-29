@@ -44,3 +44,14 @@ canvas{touch-action:pan-y}
 .inputs .secondary{width:100%}
 #newCaptureDone{width:100%;margin-top:9px}
 .toggles{flex-wrap:wrap}
+.timeline-editor{padding:0 0 16px;border-bottom:1px solid var(--line);margin:0 0 18px}
+.timeline-controls,.trigger-modes{display:flex;gap:8px;margin:9px 0}
+.timeline-controls button,.trigger-modes button{min-width:0;flex:1}
+.trigger-selection{margin-top:16px}
+.trigger-modes .selected{background:#b1d9ff;color:#14243a;border-color:#b1d9ff}
+.processing-bar{margin:8px 0 14px;padding:14px;border:1px solid #496b8b;background:#202e43;border-radius:20px}
+.processing-bar progress{width:100%;height:8px;display:block;accent-color:#b1d9ff}
+.processing-bar .primary{margin-top:12px}
+.processing-bar .primary:disabled{opacity:1;background:#33495e;color:#b1d9ff}
+#finishEarly{width:100%;margin-top:8px}
+.controls:has(#effects[hidden]):has(#inputs[hidden]):has(#actions[hidden]){padding:10px 14px}
