@@ -6,7 +6,7 @@ const start=$('start'), flip=$('flip'), mic=$('mic'), density=$('density'), back
 const SIZE=720, MAX_MS=60000, BGSIZE=360;
 let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, recorder=null, recordingStream=null, chunks=[], file=null, fileURL=null, importURL=null, importDuration=0, captureLimit=MAX_MS, startedAt=0, stopDeadline=null, animation=0, lastFrame=performance.now();
 let audioContext=null, importAudioNode=null, importAudioDestination=null, requestedVideo=0;
-let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null;
+let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, exportOnset=null;
 let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
 let finalEnabled=false;
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
@@ -308,7 +308,7 @@ function draw(now){
   const drawn=directPreview?true:drawCropped(ctx,activeVideo,SIZE,mirror);
   if(!drawn){const g=ctx.createRadialGradient(320,270,5,320,270,530);g.addColorStop(0,'#2d4d70');g.addColorStop(1,'#101522');ctx.fillStyle=g;ctx.fillRect(0,0,SIZE,SIZE)}
   if(drawn)updateSegmentation(activeVideo,mirror,now);
-  const planned=mode==='import'?onsetTime():triggerMode==='manual'?selectedSnowTime:null;
+  const planned=mode==='import'?(state==='recording'?exportOnset:onsetTime()):triggerMode==='manual'?selectedSnowTime:null;
   if(state==='recording'&&planned!==null&&effectStartTime===null&&elapsedSeconds()>=planned){
     effectStartTime=planned;triggerAt=now;$('manualSnow').disabled=true;$('manualSnow').textContent='❄ Метель включена · '+fmtFine(effectStartTime);
   }
@@ -466,6 +466,7 @@ async function beginRecording(){
   if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Обработка видео на этом устройстве недоступна.',true);return}
   const exporting=mode==='import';
   if(exporting&&!canExport()){message('Выбери начало снега на шкале или включи финал.',true);return}
+  exportOnset=exporting?onsetTime():null;
   stopEditor();setState('processing');message(exporting?'Подготавливаю обработку…':'Подготавливаю запись…');resetTrigger();
   let audioOK=true;
   try{
@@ -482,7 +483,7 @@ async function beginRecording(){
     recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();if(exporting)returnToPreview();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
     recorder.onstop=finishRecording;
     recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
-    message(exporting?(onsetTime()===null?'Обработка финала…':'Метель начнётся на '+fmtFine(onsetTime())+'.'):triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
+    message(exporting?(exportOnset===null?'Обработка финала…':'Метель начнётся на '+fmtFine(exportOnset)+'.'):triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
     if(!snapOK){$('snapInfo').textContent='Детектор звука недоступен.';message('Детектор щелчка недоступен. Включи метель кнопкой.',true)}
     if(exporting)await imported.play();
     stopDeadline=setTimeout(stopRecording,captureLimit+1500);
