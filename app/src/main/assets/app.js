@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:true}), source=$('source'), previewVideo=$('importSource'), renderVideo=$('renderSource'), result=$('result'), rim=$('rim');
 let imported=previewVideo;
-const start=$('start'), flip=$('flip'), mic=$('mic'), density=$('density'), background=$('background'), timer=$('timer'), status=$('status');
+const start=$('start'), flip=$('flip'), mic=$('mic'), density=$('density'), background=$('background'), ramp=$('ramp'), timer=$('timer'), status=$('status');
 const SIZE=720, MAX_MS=60000, BGSIZE=360;
 let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, recorder=null, recordingStream=null, chunks=[], file=null, fileURL=null, importURL=null, importDuration=0, captureLimit=MAX_MS, startedAt=0, stopDeadline=null, animation=0, lastFrame=performance.now();
 let audioContext=null, importAudioNode=null, importAudioDestination=null, requestedVideo=0;
@@ -10,7 +10,8 @@ let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):Math.max(0,(performance.now()-startedAt)/1000)}
-function effectAt(time,onset){return onset===null?0:smoothstep(onset,onset+.74,time)}
+function effectAt(time,onset,duration=.8){return onset===null?0:smoothstep(onset,onset+duration,time)}
+function rampSeconds(){return clamp(Number(ramp.value)||4,1,8)}
 function setTriggerMode(m){
   triggerMode=m;syncTimeline();
 }
@@ -38,7 +39,7 @@ function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'С
 
 const snowEngine=new SnowEngine(SIZE);
 // Everything runs inside the local app: no microphone samples or frames leave the device.
-let triggerAt=null, previewEnabled=false, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
+let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
 let segmentedMaskReady=false, segmentBusy=false, segmenter=null, segmentLast=0, segmentFailed=false;
 const segInput=document.createElement('canvas'), segMask=document.createElement('canvas');segInput.width=segInput.height=segMask.width=segMask.height=BGSIZE;
 const segInputCtx=segInput.getContext('2d'), segMaskCtx=segMask.getContext('2d',{willReadFrequently:true});
@@ -152,11 +153,17 @@ function draw(now){
   }
   detectSnap(now);
   const sourceSec=mode==='import'&&drawn?imported.currentTime:state==='recording'?elapsedSeconds():now/1000;
-  const effect=!drawn?1:state==='recording'?effectAt(sourceSec,effectStartTime):state==='ready'&&mode==='import'&&triggerMode==='manual'?effectAt(sourceSec,selectedSnowTime):previewEnabled?1:0;
+  let snowAge=null;
+  if(!drawn)snowAge=Math.max(8,sourceSec);
+  else if(state==='recording'&&effectStartTime!==null)snowAge=sourceSec-effectStartTime;
+  else if(state==='ready'&&mode==='import'&&triggerMode==='manual')snowAge=sourceSec-selectedSnowTime;
+  else if(previewEnabled)snowAge=(now-previewSnowStart)/1000;
   const foreground=Number(density.value)/100,rear=Number(background.value)/100;
   const hasMask=drawn&&segmentedMaskReady;
-  if(hasMask)snowEngine.behind(ctx,segMask,sourceSec,rear,effect);
-  snowEngine.front(ctx,sourceSec,foreground,effect);
+  if(snowAge!==null&&snowAge>0){
+    if(hasMask)snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
+    snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
+  }
   ctx.globalAlpha=1;ctx.restore();
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();
@@ -176,7 +183,7 @@ function setState(next){
   $('empty').hidden=state!=='idle'&&state!=='loading';
   canvas.hidden=done;result.hidden=!done;previewVideo.hidden=!(mode==='import'&&(ready||next==='loading'));timer.hidden=!rec;rim.classList.toggle('recording',rec);
   flip.hidden=mode!=='camera';flip.disabled=!ready;mic.disabled=rec||pending||done;
-  density.disabled=done||pending; background.disabled=done||pending;
+  density.disabled=done||pending||rec; background.disabled=done||pending||rec; ramp.disabled=done||pending||rec;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';
   $('replace').disabled=rec||pending;
   $('newCapture').disabled=rec||pending;
@@ -335,7 +342,7 @@ $('replace').addEventListener('click',()=>$('videoFile').click());
 $('newCapture').addEventListener('click',openCamera);
 $('newCaptureDone').addEventListener('click',openCamera);
 $('capture').addEventListener('click',openCamera);
-$('previewSnow').addEventListener('click',()=>{if(state!=='ready')return;previewEnabled=!previewEnabled;$('previewSnow').textContent=previewEnabled?'Остановить предпросмотр':'❄ Предпросмотр снега';});
+$('previewSnow').addEventListener('click',()=>{if(state!=='ready')return;previewEnabled=!previewEnabled;if(previewEnabled)previewSnowStart=performance.now();$('previewSnow').textContent=previewEnabled?'Остановить предпросмотр':'❄ Предпросмотр снега';});
 $('manualSnow').addEventListener('click',()=>activateSnow(true));
 $('finishEarly').addEventListener('click',()=>stopRecording());
 $('timeline').addEventListener('input',e=>{stopEditor();seekEditor(Number(e.target.value))});
@@ -362,6 +369,7 @@ flip.addEventListener('click',()=>{if(state!=='ready'||mode!=='camera')return;fa
 mic.addEventListener('click',()=>{if(state!=='idle'&&state!=='ready')return;micEnabled=!micEnabled;mic.setAttribute('aria-pressed',String(micEnabled));mic.querySelector('span').textContent=micEnabled?'Звук вкл.':'Звук выкл.';if(state==='ready'&&mode==='camera')openCamera()});
 density.addEventListener('input',()=>{$('densityText').value=density.value+'%'});
 background.addEventListener('input',()=>{$('backgroundText').value=background.value+'%'});
+ramp.addEventListener('input',()=>{$('rampText').value=String(rampSeconds()).replace('.',',')+' с'});
 for(const video of [previewVideo,renderVideo])video.addEventListener('ended',()=>{if(video!==imported)return;if(state==='recording'&&mode==='import')stopRecording();else if(state==='ready'){stopEditor();syncTimeline()}});
 let exportingNative=false;
 async function nativeExport(share){

@@ -11,6 +11,14 @@
   // wind-driven blizzard rather than just a slightly larger particle count.
   const stormLevel=d=>smooth(.48,1,d);
   const population=d=>.18*d+.82*Math.pow(d,2.4);
+  // Integral of smoothstep(0, duration, t): displacement remains continuous
+  // as the wind accelerates, even when preview is scrubbed non-sequentially.
+  function rampIntegral(t,duration){
+    t=Math.max(0,t);duration=Math.max(.1,duration);
+    if(t>=duration)return t-duration*.5;
+    const u=t/duration;
+    return duration*(u*u*u-.5*u*u*u*u);
+  }
   const specs=[
     // counts, diameter, fall speed, lateral drift, optical opacity, focus.
     {count:1390,diam:[4.8,11.0],fall:[33,97],drift:[-32,32],opacity:[.36,.91],focus:0,depth:.48},
@@ -29,9 +37,9 @@
       this.atlas=Array.from({length:4},(_,focus)=>Array.from({length:14},()=>this.flakeTexture(canvas,focus)));
       this.groups=specs.map((s,group)=>Array.from({length:s.count},()=>this.particle(s,group)));
       this.rearFields=[
-        this.makeField(canvas,{size:791,count:3000,diam:[5,10.5],focus:0,vx:168,vy:58,opacity:[.36,.83],phase:.4}),
-        this.makeField(canvas,{size:947,count:1760,diam:[8,17.5],focus:1,vx:256,vy:105,opacity:[.37,.91],phase:2.1}),
-        this.makeField(canvas,{size:829,count:860,diam:[12,23],focus:1,vx:340,vy:143,opacity:[.32,.82],phase:4.7})
+        this.makeField(canvas,{size:791,count:3000,diam:[5,10.5],focus:0,vx:168,vy:58,opacity:[.36,.83],phase:.4,rampPower:.9}),
+        this.makeField(canvas,{size:947,count:1760,diam:[8,17.5],focus:1,vx:256,vy:105,opacity:[.37,.91],phase:2.1,rampPower:1.35}),
+        this.makeField(canvas,{size:829,count:860,diam:[12,23],focus:1,vx:340,vy:143,opacity:[.32,.82],phase:4.7,rampPower:2.1})
       ];
     }
     makeField(canvas,spec){
@@ -51,15 +59,27 @@
       g.globalAlpha=1;
       return {...spec,canvas:c,offsetX:r()*n,offsetY:r()*n};
     }
-    paintField(g,field,sec,density,progress){
+    rearMotion(sec,density,rampSeconds){
+      const t=Math.max(0,sec),duration=clamp(rampSeconds,1,8);
+      const growth=smooth(0,duration,t),integral=rampIntegral(t,duration),maxStorm=stormLevel(density);
+      const currentDensity=density*(.12+.88*growth);
+      const baseWind=7+55*density*.12,extraWind=55*density*.88+285*maxStorm;
+      return {t,growth,integral,currentDensity,storm:maxStorm*growth,
+        windSpeed:baseWind+extraWind*growth,windTravel:baseWind*t+extraWind*integral,
+        maxStorm,target:density,fade:smooth(0,.72,t)};
+    }
+    paintField(g,field,motion){
       // Each plane has its own wind, fall rate, gust period and tile size.
-      // No source pixels are tinted; the tile contains nothing but flakes.
-      const strength=smooth(.33,1,density)*progress;
+      // These are individual transparent flakes. Opacity and transport both
+      // grow from the actual trigger timestamp, never a global fog layer.
+      const {t,growth,integral,currentDensity,maxStorm,target,fade}=motion;
+      const strength=smooth(.33,1,target)*Math.pow(growth,field.rampPower)*fade;
       if(strength<=.001)return;
       const n=field.size,wrap=v=>((v%n)+n)%n;
-      const velocity=.32+.68*stormLevel(density);
-      const x=wrap(field.offsetX+field.vx*sec*velocity+68*Math.sin(sec*.73+field.phase));
-      const y=wrap(field.offsetY+field.vy*sec*(.65+.35*density)+19*Math.sin(sec*1.14+field.phase));
+      const windTravel=.10*t+(.22+.68*maxStorm)*integral;
+      const fallTravel=.65*t+.35*target*integral;
+      const x=wrap(field.offsetX+field.vx*windTravel+(14+54*growth)*Math.sin(t*.73+field.phase));
+      const y=wrap(field.offsetY+field.vy*fallTravel+(6+13*growth)*Math.sin(t*1.14+field.phase));
       g.save();g.globalAlpha=strength;
       for(let px=x-n;px<this.size;px+=n)for(let py=y-n;py<this.size;py+=n)g.drawImage(field.canvas,px,py);
       g.restore();
@@ -106,33 +126,39 @@
         lightPhase:r()*TAU,brightnessRate:.6+r()*1.8,windBias:.68+r()*.66};
     }
     wrap(v){const margin=95,span=this.size+2*margin;return ((v+margin)%span+span)%span-margin}
-    position(p,sec,density){
-      // Gravity dominates. Wind picks up at high intensity, with slow gusts and
-      // per-flake turbulence flowing continuously instead of identical diagonals.
-      const storm=stormLevel(density);
-      const wind=7+55*density+285*storm;
-      const drift=(p.drift+wind*p.depth*p.windBias);
-      const wave=p.freq*sec+p.phase, wave2=(p.freq*.73)*sec+p.phase2;
-      // A slow shared gust plus smaller individual vortices means coherent
-      // storm direction with irregular surges, not parallel constant velocities.
+    calmPosition(p,sec){
+      // Foreground is always gravitational snowfall. The intensity slider
+      // changes how many flakes there are, not the wind or their speed.
+      const fall=25+p.fall*.31;
+      const drift=p.drift*.085+1.6*p.depth;
+      const ax=2+p.ax*.16,ay=p.ay*.28;
+      const wave=p.freq*.67*sec+p.phase,wave2=p.freq*.55*sec+p.phase2;
+      const x=this.wrap(p.x+drift*sec+ax*Math.sin(wave));
+      const y=this.wrap(p.y+fall*sec+ay*Math.sin(wave2));
+      return {x,y,vx:drift+ax*p.freq*.67*Math.cos(wave),vy:fall+ay*p.freq*.55*Math.cos(wave2)};
+    }
+    position(p,sec,density,motion){
+      const storm=motion.storm,windTravel=motion.windTravel*p.depth*p.windBias;
+      const windSpeed=motion.windSpeed*p.depth*p.windBias;
+      const wave=p.freq*sec+p.phase,wave2=p.freq*.73*sec+p.phase2;
       const gustAmp=18+105*storm;
       const gust=gustAmp*p.depth*Math.sin(sec*.84+p.phase2*.22);
       const turbulence=(7+20*storm)*Math.sin(sec*1.9+p.phase);
-      const x=this.wrap(p.x+drift*sec+p.ax*Math.sin(wave)+gust+turbulence);
+      const x=this.wrap(p.x+p.drift*sec+windTravel+p.ax*Math.sin(wave)+gust+turbulence);
       const y=this.wrap(p.y+p.fall*sec+p.ay*(1+storm)*Math.sin(wave2));
-      const vx=drift+p.ax*p.freq*Math.cos(wave)+gustAmp*.84*p.depth*Math.cos(sec*.84+p.phase2*.22)+(7+20*storm)*1.9*Math.cos(sec*1.9+p.phase);
+      const vx=p.drift+windSpeed+p.ax*p.freq*Math.cos(wave)+gustAmp*.84*p.depth*Math.cos(sec*.84+p.phase2*.22)+(7+20*storm)*1.9*Math.cos(sec*1.9+p.phase);
       const vy=p.fall+p.ay*(1+storm)*p.freq*.73*Math.cos(wave2);
       return {x,y,vx,vy};
     }
-    drawGroup(g,index,sec,density,progress,multiplier=1){
+    drawGroup(g,index,sec,density,progress,multiplier=1,motion=null){
       if(density<=0||progress<=0||multiplier<=0)return;
       const list=this.groups[index];
-      const storm=stormLevel(density),requested=clamp(population(density)*multiplier)*list.length;
+      const storm=motion?motion.storm:0,requested=clamp(population(density)*multiplier)*list.length;
       const last=Math.min(list.length,Math.ceil(requested));
       const margin=65;
       g.save();
       for(let i=0;i<last;i++){
-        const p=list[i],{x,y,vx,vy}=this.position(p,sec,density);
+        const p=list[i],{x,y,vx,vy}=motion?this.position(p,sec,density,motion):this.calmPosition(p,sec);
         if(x<-margin||y<-margin||x>this.size+margin||y>this.size+margin)continue;
         const tumble=.89+.11*Math.cos(sec*p.brightnessRate+p.lightPhase);
         const alpha=p.opacity*tumble*progress*clamp(requested-i)*(.80+.20*storm);
@@ -162,16 +188,17 @@
       }
       g.restore();
     }
-    behind(target,mask,sec,density,progress){
-      // There is deliberately no fill, gradient, color grade, blur of the
-      // source, or replacement background. Only transparent flake pixels.
-      if(!mask||density<=0||progress<=0)return;
+    behind(target,mask,sec,density,rampSeconds=4){
+      // Only transparent flake pixels are drawn, masked behind the subject.
+      // Increase density and the integral of the wind smoothly after onset.
+      if(!mask||density<=0||sec<=0)return;
+      const motion=this.rearMotion(sec,density,rampSeconds);
       const g=this.rearCtx,s=this.size;
       g.save();g.globalCompositeOperation='source-over';g.globalAlpha=1;
       g.clearRect(0,0,s,s);
-      for(const field of this.rearFields)this.paintField(g,field,sec,density,progress);
-      this.drawGroup(g,0,sec,density,progress,.85);
-      this.drawGroup(g,1,sec,density,progress);
+      for(const field of this.rearFields)this.paintField(g,field,motion);
+      this.drawGroup(g,0,sec,motion.currentDensity,motion.fade,.85,motion);
+      this.drawGroup(g,1,sec,motion.currentDensity,motion.fade,1,motion);
       g.globalCompositeOperation='destination-out';g.globalAlpha=1;
       g.drawImage(mask,0,0,s,s);g.restore();
       target.drawImage(this.rear,0,0,s,s);
@@ -180,8 +207,8 @@
       // A restrained foreground leaves the face readable, with flakes crossing
       // it naturally. No face-shaped smearing or particle avoidance.
       this.drawGroup(target,2,sec,density,progress);
-      this.drawGroup(target,3,sec,density,progress,.95);
-      this.drawGroup(target,4,sec,density,progress,.90);
+      this.drawGroup(target,3,sec,density,progress,.75);
+      this.drawGroup(target,4,sec,density,progress,.55);
     }
   }
   root.SnowEngine=SnowEngine;
