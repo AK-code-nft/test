@@ -61,3 +61,60 @@ canvas{touch-action:pan-y}
 #canvas{z-index:1;pointer-events:none}
 #result{z-index:2}
 #empty{z-index:3}
+
+/* Compact portrait editor: only the settings pane scrolls. */
+.app[data-state="ready"]{height:100dvh;display:flex;flex-direction:column;max-width:640px;padding:8px 12px max(8px,env(safe-area-inset-bottom));overflow:hidden}
+.app[data-state="ready"] header{flex:none;margin:0 0 5px;padding:0 3px}
+.app[data-state="ready"] .flake{width:30px;height:30px;border-radius:9px;font-size:20px}
+.app[data-state="ready"] h1{font-size:18px}
+.app[data-state="ready"] header p,.app[data-state="ready"] .local,.app[data-state="ready"] footer{display:none}
+.app[data-state="ready"] .view{flex:none;padding:2px 0 8px}
+.app[data-state="ready"] .rim{width:min(90%,33dvh,310px);border-width:2px}
+.app[data-state="ready"] .controls{min-height:0;flex:1;display:flex;flex-direction:column;padding:9px 10px 6px;margin:0;border-radius:16px;box-shadow:none}
+.app[data-state="ready"] #effects{flex:1;min-height:0;display:flex;flex-direction:column;border:0;padding:0}
+.app[data-state="ready"] .secondary{font-size:13px;min-height:38px;border-radius:9px;padding:5px 7px;line-height:1.15}
+.app[data-state="ready"] .primary{font-size:16px;min-height:46px;margin:7px 0 0;border-radius:11px;padding:8px}
+.app[data-state="ready"] .setting{font-size:14px;margin:0 0 2px;gap:6px;line-height:1.25}
+.app[data-state="ready"] input[type=range]{height:24px}
+.app[data-state="ready"] .timeline-editor{flex:none;padding:0 0 8px;margin:0;border:0}
+.timeline-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:13px;font-variant-numeric:tabular-nums}
+.timeline-head .play-button{flex:none;width:39px}
+.timeline-head #timelineTime{flex:1;white-space:nowrap;letter-spacing:-.3px}
+.zoom-tools{display:flex;align-items:center;gap:5px}
+.zoom-tools button{width:34px;flex:none;min-height:34px!important;font-size:20px!important}
+#zoomText{font-size:12px;min-width:28px;text-align:center}
+#filmstrip{position:relative;height:66px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;border-radius:7px;background:#0d1421;touch-action:pan-x;overscroll-behavior:contain}
+#filmstrip::-webkit-scrollbar{display:none}
+#filmTrack{height:100%;position:relative}
+#filmContent{position:absolute;height:100%;background:#29364a}
+#filmFrames{position:absolute;inset:0 0 16px;overflow:hidden}
+.film-frame{position:absolute;top:0;height:100%;object-fit:cover;border-right:1px solid #101522;pointer-events:none;background:#34445b}
+#waveform{position:absolute;left:0;bottom:0;height:16px;width:100%;background:#0e1828}
+#filmPlayhead{position:sticky;left:50%;top:0;height:66px;width:2px;background:#fff;box-shadow:0 0 4px #000;pointer-events:none;z-index:4;margin-top:-66px}
+#filmMarker{position:absolute;top:0;bottom:0;width:3px;background:#ffb65c;z-index:2;pointer-events:none}
+#filmMarker:after{content:"";position:absolute;top:0;left:-3px;border:5px solid transparent;border-top-color:#ffb65c}
+.access-range{position:absolute!important;width:1px!important;height:1px!important;opacity:0}
+.editor-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:0 0 7px;padding:3px;background:#111927;border-radius:10px;flex:none}
+.tab{border:0;border-radius:8px;min-height:34px;background:transparent;color:#9daec2;font-size:13px;font-weight:650}
+.tab.selected{color:#eaf5ff;background:#344962}
+.editor-settings{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 1px}
+.app[data-state="ready"] .trigger-modes{margin:5px 0 6px;gap:5px}
+.onset-tools{display:flex;gap:5px}
+.onset-tools #setSnowHere{flex:1.55;border-color:#587a9c;color:#b9e1ff}
+.onset-tools button{white-space:nowrap}
+.app[data-state="ready"] .snap-panel{border:0;margin:6px 0 0;padding:0}
+.app[data-state="ready"] #snapInfo{font-size:11.5px;line-height:1.3;margin:1px 0 4px;color:#b4cadf}
+.snap-choices{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.snap-choice{flex:none!important;min-height:30px!important;border-radius:7px!important;font-size:12px!important;font-variant-numeric:tabular-nums}
+.snap-choice.selected{color:#182335;background:#ffb65c;border-color:#ffb65c}
+#effectPanel .setting:not(:first-child){margin-top:8px}
+.app[data-state="ready"] .focus-tip{font-size:11.5px;margin:4px 0 0;line-height:1.25}
+.editor-bottom{flex:none;margin-top:8px;padding-top:7px;border-top:1px solid #30394a}
+.editor-bottom .toggles{flex-wrap:nowrap;gap:5px}
+.editor-bottom .toggles button{white-space:nowrap;min-width:0}
+.app[data-state="ready"] .status{font-size:11px;line-height:1.25;margin:4px 0 0;min-height:0;max-height:2.5em;overflow:auto}
+.app[data-state="ready"] .status:not(.error){display:none}
+@media(max-height:720px){.app[data-state="ready"] .rim{width:min(85%,28dvh,280px)}.app[data-state="ready"] .view{padding-bottom:5px}}
+@media(max-height:590px){.app[data-state="ready"] .rim{width:min(80%,22dvh,240px)}.app[data-state="ready"] header{display:none}}
+
+.film-wrap{position:relative}#filmPlayhead{position:absolute;left:50%;top:0;margin:0;height:100%}

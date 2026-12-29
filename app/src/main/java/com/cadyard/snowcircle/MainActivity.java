@@ -6,6 +6,13 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.media.MediaMetadataRetriever;
+import android.graphics.Bitmap;
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -33,6 +40,51 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private static final int WEB_PERMISSIONS=11, FILE_PICKER=12, NATIVE_PERMISSIONS=13, NATIVE_CAPTURE=14;
     private volatile boolean nativeCaptureRequested=false;
+    private volatile Uri selectedVideoUri;
+    private volatile int audioGeneration,frameGeneration;
+    private final ExecutorService audioExecutor=Executors.newSingleThreadExecutor();
+    private final ExecutorService frameExecutor=Executors.newSingleThreadExecutor();
+    private void callback(String script){runOnUiThread(()->{if(web!=null&&!isDestroyed())web.evaluateJavascript(script,null);});}
+    private void setSelectedVideo(Uri uri){selectedVideoUri=uri;audioGeneration++;frameGeneration++;}
+    private void scanAudio(int request){
+        final Uri uri=selectedVideoUri;final int g=++audioGeneration;
+        audioExecutor.execute(()->{
+            if(g!=audioGeneration)return;
+            String value="",error="";
+            try{
+                if(uri==null)throw new IllegalStateException();
+                byte[] audio=AudioScan.read(this,uri,()->g!=audioGeneration||Thread.currentThread().isInterrupted());
+                if(audio==null||g!=audioGeneration)return;
+                if(audio.length==0)error="В видео нет звуковой дорожки.";
+                else value=Base64.encodeToString(audio,Base64.NO_WRAP);
+            }catch(Exception e){error="Не удалось прочитать звук. Выбери момент вручную.";}
+            if(g==audioGeneration)callback("window.onSnowAudio("+request+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")");
+        });
+    }
+    private void scanFrames(int request,int job,String json){
+        final Uri uri=selectedVideoUri;final int g=++frameGeneration;
+        frameExecutor.execute(()->{
+            if(g!=frameGeneration||uri==null)return;
+            JSONArray frames=new JSONArray();
+            MediaMetadataRetriever retriever=new MediaMetadataRetriever();
+            try{
+                retriever.setDataSource(this,uri);
+                JSONArray times=new JSONArray(json);
+                for(int i=0;i<Math.min(12,times.length());i++){
+                    if(g!=frameGeneration)return;
+                    double seconds=Math.max(0,Math.min(59.999,times.getDouble(i)));
+                    Bitmap bitmap=retriever.getScaledFrameAtTime((long)(seconds*1000000),MediaMetadataRetriever.OPTION_CLOSEST,120,120);
+                    if(bitmap==null){frames.put("");continue;}
+                    try{
+                        ByteArrayOutputStream out=new ByteArrayOutputStream();
+                        bitmap.compress(Bitmap.CompressFormat.JPEG,68,out);
+                        frames.put(Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP));
+                    }finally{bitmap.recycle();}
+                }
+            }catch(Exception ignored){}finally{try{retriever.release();}catch(Exception ignored){}}
+            if(g==frameGeneration)callback("window.onSnowFrames("+request+","+job+","+frames.toString()+")");
+        });
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -128,11 +180,11 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==NATIVE_CAPTURE){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&chooser!=null){
-                ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(new Uri[]{data.getData()});
+                setSelectedVideo(data.getData());ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(new Uri[]{data.getData()});
             }else captureFailed(data!=null&&data.hasExtra("error")?data.getStringExtra("error"):"Запись отменена.");
             return;
         }
-        if(request==FILE_PICKER&&chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
+        if(request==FILE_PICKER&&chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;Uri chosen=result==RESULT_OK&&data!=null?data.getData():null;if(chosen!=null)setSelectedVideo(chosen);cb.onReceiveValue(chosen==null?null:new Uri[]{chosen});}
     }
     private static String mime(String p){
         if(p.endsWith(".html"))return "text/html";if(p.endsWith(".css"))return "text/css";if(p.endsWith(".js"))return "application/javascript";
@@ -144,6 +196,8 @@ public final class MainActivity extends Activity {
         private OutputStream out;
         private String mime;
         @JavascriptInterface public void armNativeCapture(){nativeCaptureRequested=true;}
+        @JavascriptInterface public void analyzeAudio(int request){scanAudio(request);}
+        @JavascriptInterface public void requestFrames(int request,int job,String times){scanFrames(request,job,times);}
         @JavascriptInterface public synchronized String beginExport(String name,String mimeType){
             try {
                 abortExport();
@@ -188,5 +242,5 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
-    @Override protected void onDestroy(){if(web!=null){web.removeJavascriptInterface("AndroidSnow");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){audioGeneration++;frameGeneration++;audioExecutor.shutdownNow();frameExecutor.shutdownNow();if(web!=null){web.removeJavascriptInterface("AndroidSnow");web.destroy();web=null;}super.onDestroy();}
 }

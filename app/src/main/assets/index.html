@@ -43,44 +43,59 @@
       <input id="captureFile" type="file" accept="video/*" capture="user" hidden>
       <div id="effects">
       <div id="timelineEditor" class="timeline-editor" hidden>
-        <div class="setting"><label for="timeline">Время видео</label><output id="timelineTime">00:00 / 00:00</output></div>
-        <input id="timeline" type="range" min="0" max="60" step="0.05" value="0">
-        <div class="timeline-controls">
-          <button id="playPreview" class="secondary" type="button">▶ Смотреть</button>
-          <button id="setSnowHere" class="secondary" type="button">❄ Снег отсюда</button>
+        <div class="timeline-head">
+          <button id="playPreview" class="secondary play-button" type="button" aria-label="Воспроизвести">▶</button>
+          <output id="timelineTime">00:00.0 / 00:00</output>
+          <div class="zoom-tools"><button id="zoomMinus" class="secondary" aria-label="Уменьшить шкалу">−</button><output id="zoomText">1×</output><button id="zoomPlus" class="secondary" aria-label="Увеличить шкалу">+</button></div>
         </div>
-        <div class="setting trigger-selection"><label>Старт метели</label><output id="triggerTime">По щелчку</output></div>
-        <div class="trigger-modes">
-          <button id="autoMode" class="secondary selected" type="button" aria-pressed="true">По щелчку</button>
-          <button id="manualMode" class="secondary" type="button" aria-pressed="false">Вручную</button>
+        <div class="film-wrap"><div id="filmstrip" tabindex="0" aria-label="Видеошкала, прокручивай для выбора момента">
+          <div id="filmTrack"><div id="filmContent"><div id="filmFrames"></div><canvas id="waveform" width="600" height="36"></canvas><div id="filmMarker" hidden></div></div></div>
+        </div><div id="filmPlayhead"></div></div>
+        <input id="timeline" class="access-range" type="range" min="0" max="60" step="0.01" value="0" aria-label="Время видео">
+      </div>
+      <div class="editor-tabs" id="editorTabs">
+        <button id="momentTab" class="tab selected" aria-pressed="true">Момент запуска</button>
+        <button id="effectTab" class="tab" aria-pressed="false">Снег и метель</button>
+      </div>
+      <div class="editor-settings">
+        <div id="momentPanel">
+          <div class="setting onset"><label>Начало снега</label><output id="triggerTime">По щелчку</output></div>
+          <div class="trigger-modes">
+            <button id="autoMode" class="secondary selected" type="button" aria-pressed="true">По щелчку</button>
+            <button id="manualMode" class="secondary" type="button" aria-pressed="false">Вручную</button>
+          </div>
+          <div class="onset-tools">
+            <button id="nudgeBack" class="secondary" aria-label="На 0,1 секунды раньше">−0,1 с</button>
+            <button id="setSnowHere" class="secondary">❄ Снег здесь</button>
+            <button id="nudgeNext" class="secondary" aria-label="На 0,1 секунды позже">+0,1 с</button>
+          </div>
+          <div id="manualTimeBox" hidden><input id="snowTime" type="range" aria-label="Время начала снега" min="0" max="60" step="0.1" value="0"><span id="snowTimeMax" hidden>01:00</span></div>
+          <div class="snap-panel" id="snapPanel">
+            <div class="setting"><label for="sensitivity">Чувствительность</label><output id="sensitivityText">Средняя</output></div>
+            <input id="sensitivity" type="range" min="0" max="100" value="60">
+            <p id="snapInfo" role="status">Ищу щелчок в аудиодорожке…</p>
+            <div id="snapChoices" class="snap-choices"></div>
+          </div>
+          <button id="previewSnow" class="secondary snow-trigger" hidden>❄ Предпросмотр снега</button>
         </div>
-        <div id="manualTimeBox" hidden>
-          <input id="snowTime" type="range" aria-label="Время начала снега" min="0" max="60" step="0.1" value="0">
-          <div class="range-labels"><span>Начало</span><span id="snowTimeMax">01:00</span></div>
+        <div id="effectPanel" hidden>
+          <div class="setting"><label for="density">Снег спереди</label><output id="densityText">50%</output></div>
+          <input id="density" type="range" min="0" max="100" value="50">
+          <div class="setting"><label for="background">Метель позади</label><output id="backgroundText">100%</output></div>
+          <input id="background" type="range" min="0" max="100" value="100">
+          <div class="setting"><label for="ramp">Нарастание метели</label><output id="rampText">4 с</output></div>
+          <input id="ramp" type="range" min="1" max="30" step="0.5" value="4">
+          <p class="focus-tip" id="focusTip" hidden>Снег позади человека. Исходный фон не меняется.</p>
         </div>
       </div>
-      <div class="setting"><label for="density">Снег спереди</label><output id="densityText">50%</output></div>
-      <input id="density" type="range" min="0" max="100" value="50">
-      <div class="range-labels"><span>Лёгкий снег</span><span>Густой снег</span></div>
-      <div class="setting"><label for="background">Метель позади</label><output id="backgroundText">100%</output></div>
-      <input id="background" type="range" min="0" max="100" value="100">
-      <div class="range-labels"><span>Без снега позади</span><span>Очень сильная метель</span></div>
-      <div class="setting"><label for="ramp">Нарастание метели</label><output id="rampText">4 с</output></div>
-      <input id="ramp" type="range" min="1" max="30" step="0.5" value="4">
-      <div class="range-labels"><span>Быстро</span><span>Плавно</span></div>
-      <p class="focus-tip" id="focusTip" hidden>Снег позади человека. Исходный фон не меняется.</p>
-      <div class="snap-panel" id="snapPanel">
-        <div class="setting"><label for="sensitivity">Чувствительность щелчка</label><output id="sensitivityText">Средняя</output></div>
-        <input id="sensitivity" type="range" min="0" max="100" value="60">
-        <p id="snapInfo" role="status">Снег начнётся после щелчка пальцами на видео.</p>
-      </div>
-      <button id="previewSnow" class="secondary snow-trigger" hidden>❄ Предпросмотр снега</button>
+      <div class="editor-bottom">
       <div class="toggles">
-        <button id="flip" class="secondary" disabled aria-label="Переключить камеру"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h4l2-3h4l2 3h4v11H4z"/><path d="M15.5 13.5a3.5 3.5 0 1 1-3.5-3.5"/><path d="M12 8.5v3h3"/></svg> Камера</button>
+        <button id="flip" class="secondary" disabled aria-label="Переключить камеру">↻ Камера</button>
         <button id="replace" class="secondary">Галерея</button><button id="newCapture" class="secondary">Новая съёмка</button>
-        <button id="mic" class="secondary" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg><span>Звук вкл.</span></button>
+        <button id="mic" class="secondary" aria-pressed="true"><span>Звук вкл.</span></button>
       </div>
       <button id="start" class="primary" hidden><span class="record-icon"></span><span>Обработать видео</span></button>
+      </div>
       </div>
       <div id="actions" hidden>
         <button class="primary" id="share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg> Поделиться</button>
@@ -95,6 +110,7 @@
   <video id="renderSource" playsinline muted preload="metadata"></video>
   <script src="segmentation/selfie_segmentation.js"></script>
   <script src="snow-engine.js"></script>
+  <script src="snap-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

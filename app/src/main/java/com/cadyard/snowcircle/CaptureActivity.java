@@ -183,9 +183,9 @@ public final class CaptureActivity extends ComponentActivity {
             FileOutputOptions options=new FileOutputOptions.Builder(output).setDurationLimitMillis(LIMIT_MS).build();
             PendingRecording pending=videoCapture.getOutput().prepareRecording(this,options);
             if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)pending=pending.withAudioEnabled();
-            discard=false;stopping=false;record.setEnabled(false);flip.setEnabled(false);flip.setText("Камера зафиксирована");
+            discard=false;stopping=false;record.setEnabled(false);flip.setEnabled(false);flip.setVisibility(View.GONE);
             recording=pending.start(ContextCompat.getMainExecutor(this),event->{
-                if(event instanceof VideoRecordEvent.Start){if(!stopping){record.setText("■  Закончить");record.setEnabled(true);hint.setText("Запись идёт. Щёлкни пальцами!");}}
+                if(event instanceof VideoRecordEvent.Start){if(!stopping){record.setText("■  Закончить");record.setEnabled(true);hint.setText("Запись идёт · щёлкни пальцами");}}
                 long seconds=Math.min(60,event.getRecordingStats().getRecordedDurationNanos()/1_000_000_000L);
                 clock.setText(String.format(Locale.ROOT,"%02d:%02d / 01:00",seconds/60,seconds%60));
                 if(event instanceof VideoRecordEvent.Finalize){

@@ -7,34 +7,165 @@ const SIZE=720, MAX_MS=60000, BGSIZE=360;
 let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, recorder=null, recordingStream=null, chunks=[], file=null, fileURL=null, importURL=null, importDuration=0, captureLimit=MAX_MS, startedAt=0, stopDeadline=null, animation=0, lastFrame=performance.now();
 let audioContext=null, importAudioNode=null, importAudioDestination=null, requestedVideo=0;
 let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null;
+let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):Math.max(0,(performance.now()-startedAt)/1000)}
 function effectAt(time,onset,duration=.8){return onset===null?0:smoothstep(onset,onset+duration,time)}
 function rampSeconds(){return clamp(Number(ramp.value)||4,1,30)}
-function setTriggerMode(m){
-  triggerMode=m;syncTimeline();
-}
+function onsetTime(){return triggerMode==='manual'?selectedSnowTime:autoTime}
+function setTriggerMode(m){triggerMode=m;previewEnabled=false;syncTimeline();refreshSnapUI()}
 function syncTimeline(){
-  const time=mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):0;
-  $('timeline').value=time;$('timelineTime').textContent=fmtTime(time)+' / '+fmtTime(Math.ceil(captureLimit/1000));
-  $('snowTime').value=selectedSnowTime;$('triggerTime').textContent=triggerMode==='manual'?fmtFine(selectedSnowTime):'По щелчку';
-  $('manualTimeBox').hidden=triggerMode!=='manual';
+  const time=mode==='import'?clamp(seekTimer?film.scrollLeft/pixelsPerSecond:imported.currentTime,0,captureLimit/1000):0,onset=onsetTime();
+  $('timeline').value=time;$('timelineTime').textContent=fmtFine(time)+' / '+fmtTime(Math.ceil(captureLimit/1000));
+  $('snowTime').value=selectedSnowTime;$('triggerTime').textContent=onset===null?'Не выбран':fmtFine(onset);
   $('autoMode').classList.toggle('selected',triggerMode==='auto');$('manualMode').classList.toggle('selected',triggerMode==='manual');
   $('autoMode').setAttribute('aria-pressed',String(triggerMode==='auto'));$('manualMode').setAttribute('aria-pressed',String(triggerMode==='manual'));
   $('sensitivity').disabled=state!=='ready'||triggerMode==='manual';
-  $('playPreview').textContent=editorPlaying?'Ⅱ Пауза':'▶ Смотреть';
+  $('playPreview').textContent=editorPlaying?'Ⅱ':'▶';$('playPreview').setAttribute('aria-label',editorPlaying?'Пауза':'Воспроизвести');
+  $('nudgeBack').disabled=onset===null;$('nudgeNext').disabled=onset===null;
+  if(state==='ready'&&mode==='import'){start.disabled=onset===null;syncFilm(time,onset)}
 }
-function fmtFine(sec){return fmtTime(sec)+'.'+Math.floor((sec-Math.floor(sec))*10+.0001)}
-function stopEditor(){
-  editorPlaying=false;previewVideo.pause();previewVideo.muted=true;
-}
-function seekEditor(t){if(state!=='ready'||mode!=='import')return;imported.currentTime=clamp(t,0,captureLimit/1000);segmentedMaskReady=false;syncTimeline()}
+function fmtFine(sec){const hundredths=Math.max(0,Math.round(sec*100));return fmtTime(hundredths/100)+'.'+String(hundredths%100).padStart(2,'0')}
+function stopEditor(){editorPlaying=false;previewVideo.pause();previewVideo.muted=true}
+function seekEditor(t,fromFilm=false){if(state!=='ready'||mode!=='import')return;imported.currentTime=clamp(t,0,captureLimit/1000);segmentedMaskReady=false;if(!fromFilm)syncTimeline()}
 function configureTimeline(){
   const len=captureLimit/1000;
   $('timeline').max=len;$('snowTime').max=Math.max(0,len-.05);$('snowTimeMax').textContent=fmtTime(Math.ceil(len));
-  selectedSnowTime=0;triggerMode='auto';editorPlaying=false;syncTimeline();
+  selectedSnowTime=0;triggerMode='auto';autoTime=null;editorPlaying=false;
+  snapCandidates=[];audioPeaks=null;scanState='waiting';scanError='';
+  resetFilm();selectTab('moment');refreshSnapUI();syncTimeline();
 }
+function selectTab(tab){
+  const moment=tab==='moment';$('momentPanel').hidden=!moment;$('effectPanel').hidden=moment;
+  for(const [id,on] of [['momentTab',moment],['effectTab',!moment]]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
+}
+function refreshSnapUI(){
+  const auto=triggerMode==='auto', options=SnapEngine.select(snapCandidates,Number($('sensitivity').value));
+  $('snapPanel').hidden=!auto;
+  const list=$('snapChoices');list.replaceChildren();
+  $('snapInfo').textContent=scanState==='waiting'?'Ищу щелчок в аудиодорожке…':scanError?scanError:!options.length?'Щелчок не найден. Увеличь чувствительность или выбери момент.':options.length===1?'Щелчок найден. Проверь метку на видео.':'Проверь метку. Выбери подходящий щелчок:';
+  for(const c of options){
+    const button=document.createElement('button');button.type='button';button.className='secondary snap-choice';
+    button.textContent=fmtFine(c.time);button.classList.toggle('selected',autoTime===c.time);
+    button.addEventListener('click',()=>{autoTime=c.time;stopEditor();seekEditor(c.time);refreshSnapUI();syncTimeline()});list.appendChild(button)
+  }
+  if(state==='ready'&&mode==='import')start.disabled=onsetTime()===null;
+}
+function applyCandidates(reselect=true){
+  const options=SnapEngine.select(snapCandidates,Number($('sensitivity').value));
+  if(reselect)autoTime=options.length?clamp(options[0].time,0,Math.max(0,captureLimit/1000-.05)):null;
+  refreshSnapUI();syncTimeline();
+}
+window.onSnowAudio=(request,encoded,error)=>{
+  if(request!==requestedVideo||mode!=='import')return;
+  scanState='done';scanError=error||'';
+  try{if(encoded){const raw=atob(encoded),features=Uint8Array.from(raw,c=>c.charCodeAt(0)),scan=SnapEngine.detect(features);snapCandidates=scan.candidates.filter(c=>c.time<captureLimit/1000-.03);audioPeaks=scan.peaks}}catch(e){scanError='Не удалось проанализировать звук.'}
+  applyCandidates();drawWaveform();
+  if(triggerMode==='auto'&&autoTime!==null&&!editorPlaying&&state==='ready'&&previewVideo.currentTime<.08){seekEditor(autoTime);syncTimeline()}
+};
+function startAudioScan(){
+  if(window.AndroidSnow?.analyzeAudio){try{window.AndroidSnow.analyzeAudio(requestedVideo);return}catch{}}
+  scanState='done';scanError='Автопоиск недоступен. Выбери момент вручную.';refreshSnapUI();
+}
+function chooseManual(t,seek=true){
+  if(seekTimer){clearTimeout(seekTimer);seekTimer=null}
+  selectedSnowTime=clamp(Math.round(t*100)/100,0,Math.max(0,captureLimit/1000-.05));setTriggerMode('manual');
+  if(seek){stopEditor();seekEditor(selectedSnowTime)}syncTimeline();
+}
+$('momentTab').addEventListener('click',()=>selectTab('moment'));
+$('effectTab').addEventListener('click',()=>selectTab('effect'));
+
+// A horizontally scrollable filmstrip, fixed playhead, sampled thumbnails at
+// the current zoom, and a waveform drawn directly from decoded audio peaks.
+const film=$('filmstrip'), filmTrack=$('filmTrack'), filmContent=$('filmContent'), filmFrames=$('filmFrames'), filmMarker=$('filmMarker');
+let zoom=1, pixelsPerSecond=1, expectedScroll=0, filmTimer=null, frameJob=0, framesPending=null, framesCache=new Map(), seekTimer=null, pinch=null, touchStart=null;
+function resetFilm(){
+  clearTimeout(filmTimer);filmTimer=null;clearTimeout(seekTimer);seekTimer=null;zoom=1;framesCache.clear();framesPending=null;frameJob++;filmFrames.replaceChildren();film.scrollLeft=0;expectedScroll=0;
+}
+function fitFilm(t=previewVideo.currentTime||0){
+  if(mode!=='import'||state!=='ready'||!film.clientWidth)return;
+  const w=film.clientWidth, len=captureLimit/1000, contentWidth=w*zoom;
+  pixelsPerSecond=contentWidth/Math.max(.05,len);
+  filmTrack.style.width=(contentWidth+w)+'px';filmContent.style.width=contentWidth+'px';filmContent.style.left=w/2+'px';
+  $('zoomText').textContent=zoom+'×';$('zoomMinus').disabled=zoom<=1;$('zoomPlus').disabled=zoom>=64;
+  drawWaveform();syncFilm(t,onsetTime());requestFramesSoon();
+}
+function syncFilm(t,onset){
+  if(!film.clientWidth)return;
+  if(!filmTrack.style.width){fitFilm(t);return}
+  if(!seekTimer&&!pinch){const x=t*pixelsPerSecond;if(Math.abs(film.scrollLeft-x)>1){expectedScroll=x;film.scrollLeft=x}}
+  filmMarker.hidden=onset===null;if(onset!==null)filmMarker.style.left=(onset*pixelsPerSecond)+'px';
+  requestFramesSoon();
+}
+function drawWaveform(){
+  const c=$('waveform'),w=Math.min(4096,Math.max(600,Math.ceil(captureLimit/1000/.02))),h=36;
+  c.width=w;c.height=h;const g=c.getContext('2d');g.clearRect(0,0,w,h);if(!audioPeaks?.length)return;
+  const len=Math.max(1,Math.ceil(captureLimit/1000/.005));
+  g.fillStyle='#73b5dc';
+  for(let x=0;x<w;x++){
+    let max=-80;for(let i=Math.floor(x*len/w);i<Math.min(audioPeaks.length,Math.ceil((x+1)*len/w));i++)max=Math.max(max,audioPeaks[i]);
+    const amp=Math.max(1,Math.pow(clamp((max+70)/70),1.6)*h);g.fillRect(x,(h-amp)/2,1,amp)
+  }
+}
+function requestFramesSoon(){
+  if(filmTimer||framesPending||!window.AndroidSnow?.requestFrames||state!=='ready'||mode!=='import')return;
+  filmTimer=setTimeout(()=>{filmTimer=null;requestVisibleFrames()},165)
+}
+function requestVisibleFrames(){
+  if(framesPending||state!=='ready'||!film.clientWidth)return;
+  const len=captureLimit/1000,w=film.clientWidth, tile=70, left=film.scrollLeft-w/2,right=left+w;
+  const first=Math.max(0,Math.floor(left/tile)-1),last=Math.min(Math.ceil(w*zoom/tile)-1,Math.ceil(right/tile)+1);
+  const items=[];
+  for(let i=first;i<=last;i++){
+    const key=zoom+':'+i;if(framesCache.has(key))continue;
+    items.push({key,left:i*tile,width:Math.min(tile,w*zoom-i*tile),time:Math.min(Math.max(0,len-.025),(i*tile+tile/2)/pixelsPerSecond)})
+  }
+  if(!items.length)return;
+  const job=++frameJob;framesPending={job,items,zoom};
+  try{window.AndroidSnow.requestFrames(requestedVideo,job,JSON.stringify(items.map(i=>i.time)))}catch{framesPending=null;return}
+  setTimeout(()=>{if(framesPending?.job===job){framesPending=null;requestFramesSoon()}},15000);
+}
+window.onSnowFrames=(request,job,images)=>{
+  if(request!==requestedVideo||framesPending?.job!==job)return;
+  const batch=framesPending;framesPending=null;
+  if(batch.zoom===zoom){
+    for(let i=0;i<batch.items.length;i++){
+      const item=batch.items[i];if(!images[i]){framesCache.set(item.key,null);continue}
+      const img=document.createElement('img');img.className='film-frame';img.alt='';img.src='data:image/jpeg;base64,'+images[i];img.style.left=item.left+'px';img.style.width=item.width+'px';filmFrames.appendChild(img);framesCache.set(item.key,img);
+    }
+    while(framesCache.size>100){const key=framesCache.keys().next().value;framesCache.get(key)?.remove();framesCache.delete(key)}
+  }
+  requestFramesSoon()
+};
+function changeZoom(value){
+  const z=clamp(Math.round(value),1,64);if(z===zoom)return;
+  const t=previewVideo.currentTime;zoom=z;framesCache.clear();filmFrames.replaceChildren();framesPending=null;frameJob++;fitFilm(t);
+}
+$('zoomMinus').addEventListener('click',()=>changeZoom(zoom/2));$('zoomPlus').addEventListener('click',()=>changeZoom(zoom*2));
+film.addEventListener('scroll',()=>{
+  if(state!=='ready'||mode!=='import'||pinch||Math.abs(film.scrollLeft-expectedScroll)<2)return;
+  if(editorPlaying)stopEditor();
+  const t=clamp(film.scrollLeft/pixelsPerSecond,0,captureLimit/1000);
+  $('timelineTime').textContent=fmtFine(t)+' / '+fmtTime(Math.ceil(captureLimit/1000));
+  if(!seekTimer)seekTimer=setTimeout(()=>{seekTimer=null;expectedScroll=film.scrollLeft;seekEditor(film.scrollLeft/pixelsPerSecond);syncTimeline();requestFramesSoon()},55)
+},{passive:true});
+film.addEventListener('pointerdown',e=>{touchStart={x:e.clientX,scroll:film.scrollLeft};});
+film.addEventListener('pointerup',e=>{
+  if(!touchStart||pinch||Math.abs(e.clientX-touchStart.x)>7||Math.abs(film.scrollLeft-touchStart.scroll)>5){touchStart=null;return}
+  const x=e.clientX-film.getBoundingClientRect().left-film.clientWidth/2;touchStart=null;stopEditor();seekEditor((film.scrollLeft+x)/pixelsPerSecond);syncTimeline()
+});
+film.addEventListener('touchstart',e=>{
+  if(e.touches.length===2){e.preventDefault();touchStart=null;pinch={d:Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY),zoom};stopEditor()}
+},{passive:false});
+film.addEventListener('touchmove',e=>{
+  if(!pinch||e.touches.length!==2)return;e.preventDefault();
+  const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  changeZoom(pinch.zoom*d/Math.max(1,pinch.d))
+},{passive:false});
+film.addEventListener('touchend',e=>{if(pinch&&e.touches.length<2){pinch=null;fitFilm();touchStart=null}});
+film.addEventListener('touchcancel',()=>{pinch=null;touchStart=null;fitFilm()});
+window.addEventListener('resize',()=>{if(state==='ready'&&mode==='import'){framesCache.clear();filmFrames.replaceChildren();framesPending=null;fitFilm()}});
 function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
 
 const snowEngine=new SnowEngine(SIZE);
@@ -112,7 +243,7 @@ async function armSnap(importMode){
   }catch(e){releaseSnap();return false}
 }
 function detectSnap(now){
-  if(triggerMode!=='auto'||!snapAnalyser||state!=='recording'||effectStartTime!==null||now-startedAt<350)return;
+  if(mode==='import'||triggerMode!=='auto'||!snapAnalyser||state!=='recording'||effectStartTime!==null||now-startedAt<350)return;
   snapAnalyser.getFloatTimeDomainData(snapTimeSamples);snapAnalyser.getFloatFrequencyData(snapFreqSamples);
   let squares=0,peak=0,diff=0,prev=snapTimeSamples[0]||0;
   for(const sample of snapTimeSamples){const a=Math.abs(sample);peak=Math.max(peak,a);squares+=sample*sample;const d=sample-prev;diff+=d*d;prev=sample}
@@ -148,15 +279,16 @@ function draw(now){
   const drawn=directPreview?true:drawCropped(ctx,activeVideo,SIZE,mirror);
   if(!drawn){const g=ctx.createRadialGradient(320,270,5,320,270,530);g.addColorStop(0,'#2d4d70');g.addColorStop(1,'#101522');ctx.fillStyle=g;ctx.fillRect(0,0,SIZE,SIZE)}
   if(drawn)updateSegmentation(activeVideo,mirror,now);
-  if(state==='recording'&&triggerMode==='manual'&&effectStartTime===null&&elapsedSeconds()>=selectedSnowTime){
-    effectStartTime=selectedSnowTime;triggerAt=now;$('manualSnow').disabled=true;$('manualSnow').textContent='❄ Метель включена · '+fmtFine(effectStartTime);
+  const planned=mode==='import'?onsetTime():triggerMode==='manual'?selectedSnowTime:null;
+  if(state==='recording'&&planned!==null&&effectStartTime===null&&elapsedSeconds()>=planned){
+    effectStartTime=planned;triggerAt=now;$('manualSnow').disabled=true;$('manualSnow').textContent='❄ Метель включена · '+fmtFine(effectStartTime);
   }
   detectSnap(now);
   const sourceSec=mode==='import'&&drawn?imported.currentTime:state==='recording'?elapsedSeconds():now/1000;
   let snowAge=null;
   if(!drawn)snowAge=Math.max(8,sourceSec);
   else if(state==='recording'&&effectStartTime!==null)snowAge=sourceSec-effectStartTime;
-  else if(state==='ready'&&mode==='import'&&triggerMode==='manual')snowAge=sourceSec-selectedSnowTime;
+  else if(state==='ready'&&mode==='import'&&onsetTime()!==null)snowAge=sourceSec-onsetTime();
   else if(previewEnabled)snowAge=(now-previewSnowStart)/1000;
   const foreground=Number(density.value)/100,rear=Number(background.value)/100;
   const hasMask=drawn&&segmentedMaskReady;
@@ -178,7 +310,7 @@ function draw(now){
 }
 function message(text,error=false){status.textContent=text;status.classList.toggle('error',error)}
 function setState(next){
-  state=next;
+  state=next;document.querySelector('.app').dataset.state=state;
   const rec=state==='recording', ready=state==='ready', done=state==='done', pending=state==='loading'||state==='processing';
   $('empty').hidden=state!=='idle'&&state!=='loading';
   canvas.hidden=done;result.hidden=!done;previewVideo.hidden=!(mode==='import'&&(ready||next==='loading'));timer.hidden=!rec;rim.classList.toggle('recording',rec);
@@ -191,11 +323,11 @@ function setState(next){
   $('timelineEditor').hidden=!(ready&&mode==='import');
   $('processingBar').hidden=!rec;
   $('processProgress').max=captureLimit/1000;
-  $('previewSnow').hidden=!ready||(mode==='import'&&triggerMode==='manual');$('previewSnow').textContent=previewEnabled?'Остановить предпросмотр':'❄ Предпросмотр снега';
+  $('previewSnow').hidden=!ready||mode==='import';$('previewSnow').textContent=previewEnabled?'Остановить предпросмотр':'❄ Предпросмотр снега';
   $('manualSnow').hidden=!rec;$('manualSnow').disabled=effectStartTime!==null;
   $('sensitivity').disabled=rec||pending||triggerMode==='manual';
 
-  start.hidden=done||state==='idle'||state==='loading';start.disabled=pending;
+  start.hidden=done||state==='idle'||state==='loading';start.disabled=pending||(ready&&mode==='import'&&onsetTime()===null);
   start.classList.toggle('is-recording',rec);
   start.querySelector('span:last-child').textContent=rec?(mode==='import'?'Остановить обработку':'Остановить запись'):ready?(mode==='import'?'Обработать видео':'Записать кружочек'):state==='processing'?'Сохраняю видео…':'Обработать видео';
   $('actions').hidden=!done;
@@ -268,8 +400,8 @@ async function loadImport(selected){
     imported.pause();
     importDuration=Number.isFinite(imported.duration)?imported.duration:60;
     captureLimit=Math.min(MAX_MS,importDuration*1000);
-    configureTimeline();setState('ready');syncTimeline();
-    message(importDuration>60?'Обработаются первые 60 секунд. Выбери момент снега.':'Выбери запуск по щелчку или место на шкале времени.');
+    configureTimeline();setState('ready');fitFilm(0);syncTimeline();requestAnimationFrame(()=>fitFilm(previewVideo.currentTime));startAudioScan();
+    message(importDuration>60?'Обработаются первые 60 секунд.':'Выбери момент запуска.');
   }catch(e){if(req!==requestedVideo)return;unloadImport();mode=null;setState('idle');message('Не удалось открыть этот видеофайл. Попробуй короткое MP4 из галереи.',true)}
 }
 function chooseRecorder(stream){
@@ -298,6 +430,7 @@ async function addImportedAudio(stream){
 async function beginRecording(){
   if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Обработка видео на этом устройстве недоступна.',true);return}
   const exporting=mode==='import';
+  if(exporting&&onsetTime()===null){message('Выбери начало снега на шкале.',true);return}
   stopEditor();setState('processing');message(exporting?'Подготавливаю обработку…':'Подготавливаю запись…');resetTrigger();
   let audioOK=true;
   try{
@@ -308,13 +441,13 @@ async function beginRecording(){
     recordingStream=canvas.captureStream(30);
     if(exporting)audioOK=await addImportedAudio(recordingStream);
     else if(micEnabled)cameraStream.getAudioTracks().forEach(t=>recordingStream.addTrack(t));
-    const snapOK=triggerMode==='auto'?await armSnap(exporting):true;
+    const snapOK=!exporting&&triggerMode==='auto'?await armSnap(false):true;
     recorder=chooseRecorder(recordingStream);chunks=[];
     recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
     recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();if(exporting)returnToPreview();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
     recorder.onstop=finishRecording;
     recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
-    message(triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':exporting?'Обработка идёт — ждём щелчка на видео.':'Идёт запись — щёлкни пальцами.',!audioOK);
+    message(exporting?'Метель начнётся на '+fmtFine(onsetTime()||0)+'.':triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
     if(!snapOK){$('snapInfo').textContent='Детектор звука недоступен.';message('Детектор щелчка недоступен. Включи метель кнопкой.',true)}
     if(exporting)await imported.play();
     stopDeadline=setTimeout(stopRecording,captureLimit+1500);
@@ -346,10 +479,12 @@ $('previewSnow').addEventListener('click',()=>{if(state!=='ready')return;preview
 $('manualSnow').addEventListener('click',()=>activateSnow(true));
 $('finishEarly').addEventListener('click',()=>stopRecording());
 $('timeline').addEventListener('input',e=>{stopEditor();seekEditor(Number(e.target.value))});
-$('autoMode').addEventListener('click',()=>{setTriggerMode('auto');$('previewSnow').hidden=false});
-$('manualMode').addEventListener('click',()=>{selectedSnowTime=clamp(imported.currentTime,0,Math.max(0,captureLimit/1000-.05));setTriggerMode('manual');previewEnabled=false;$('previewSnow').hidden=true});
-$('snowTime').addEventListener('input',e=>{selectedSnowTime=Number(e.target.value);setTriggerMode('manual');stopEditor();seekEditor(selectedSnowTime+.75)});
-$('setSnowHere').addEventListener('click',()=>{selectedSnowTime=clamp(imported.currentTime,0,Math.max(0,captureLimit/1000-.05));setTriggerMode('manual');previewEnabled=false;$('previewSnow').hidden=true;seekEditor(selectedSnowTime+.75);message('Метель начнётся на '+fmtFine(selectedSnowTime)+'.')});
+$('autoMode').addEventListener('click',()=>{setTriggerMode('auto');applyCandidates();if(autoTime!==null){stopEditor();seekEditor(autoTime)}});
+$('manualMode').addEventListener('click',()=>chooseManual(onsetTime()??imported.currentTime,false));
+$('snowTime').addEventListener('input',e=>chooseManual(Number(e.target.value)));
+$('setSnowHere').addEventListener('click',()=>{const t=seekTimer?film.scrollLeft/pixelsPerSecond:imported.currentTime;chooseManual(t,true)});
+$('nudgeBack').addEventListener('click',()=>chooseManual((onsetTime()??imported.currentTime)-.1));
+$('nudgeNext').addEventListener('click',()=>chooseManual((onsetTime()??imported.currentTime)+.1));
 $('playPreview').addEventListener('click',async()=>{
   if(state!=='ready'||mode!=='import')return;
   if(editorPlaying){stopEditor()}
@@ -361,12 +496,12 @@ $('playPreview').addEventListener('click',async()=>{
   }
   syncTimeline();
 });
-$('sensitivity').addEventListener('input',()=>{const v=Number($('sensitivity').value);$('sensitivityText').value=v<35?'Низкая':v>75?'Высокая':'Средняя'});
+$('sensitivity').addEventListener('input',()=>{const v=Number($('sensitivity').value);$('sensitivityText').value=v<35?'Низкая':v>75?'Высокая':'Средняя';if(mode==='import'&&triggerMode==='auto'){applyCandidates();if(autoTime!==null&&!editorPlaying)seekEditor(autoTime)}});
 $('live').addEventListener('click',openCamera);
 for(const id of ['videoFile','captureFile'])$(id).addEventListener('change',e=>{const f=e.target.files?.[0];e.target.value='';if(f)loadImport(f)});
 start.addEventListener('click',()=>{if(state==='ready')beginRecording();else if(state==='recording')stopRecording()});
 flip.addEventListener('click',()=>{if(state!=='ready'||mode!=='camera')return;facing=facing==='user'?'environment':'user';openCamera()});
-mic.addEventListener('click',()=>{if(state!=='idle'&&state!=='ready')return;micEnabled=!micEnabled;mic.setAttribute('aria-pressed',String(micEnabled));mic.querySelector('span').textContent=micEnabled?'Звук вкл.':'Звук выкл.';if(state==='ready'&&mode==='camera')openCamera()});
+mic.addEventListener('click',()=>{if(state!=='idle'&&state!=='ready')return;micEnabled=!micEnabled;mic.setAttribute('aria-pressed',String(micEnabled));mic.querySelector('span').textContent=micEnabled?'Звук вкл.':'Звук выкл.';if(state==='ready'&&mode==='import'&&editorPlaying)previewVideo.muted=!micEnabled;if(state==='ready'&&mode==='camera')openCamera()});
 density.addEventListener('input',()=>{$('densityText').value=density.value+'%'});
 background.addEventListener('input',()=>{$('backgroundText').value=background.value+'%'});
 ramp.addEventListener('input',()=>{$('rampText').value=String(rampSeconds()).replace('.',',')+' с'});
@@ -393,7 +528,7 @@ $('share').addEventListener('click',()=>nativeExport(true));
 $('download').addEventListener('click',()=>nativeExport(false));
 $('retake').addEventListener('click',()=>{
   result.pause();result.removeAttribute('src');result.load();if(fileURL)URL.revokeObjectURL(fileURL);fileURL=null;file=null;
-  if(mode==='import'&&importURL){returnToPreview();imported.pause();imported.currentTime=0;editorPlaying=false;segmentedMaskReady=false;setState('ready');syncTimeline();message('Измени момент запуска или эффект и обработай видео снова.')}
+  if(mode==='import'&&importURL){returnToPreview();imported.pause();imported.currentTime=0;editorPlaying=false;segmentedMaskReady=false;setState('ready');fitFilm(0);refreshSnapUI();syncTimeline();message('Измени момент запуска или эффект и обработай видео снова.')}
   else{mode=null;setState('idle');message('Выбери видео или включи камеру.')}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='recording')stopRecording()});

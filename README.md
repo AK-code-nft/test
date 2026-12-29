@@ -9,8 +9,7 @@ Android's generic share sheet. It creates a standard video attachment.
 - The original video pixels are untouched except where individual snow particles overlap. Independent rear and front layers use depth, flutter, gravity, gusts, and short optical motion blur. The person mask applies only to the transparent rear particle layer. There is no background replacement, fog veil, global color grading, or face-centered filter. Front and rear intensity controls are independent. Foreground particles fall gently down at all intensities. Rear wind and particle density build from the selected/snap trigger point over an adjustable 1–30 second smooth ramp, with deterministic integrated wind displacement. The rear layer also uses three seamless, wind-driven particle fields masked exclusively behind the person, with no background replacement.
 - The person mask uses an on-device bundled MediaPipe Selfie Segmentation model
   (Apache-2.0); if that model is unavailable, the effect falls back to unmasked snowfall without a portrait halo.
-- The snap detector uses transient energy, spectral features and adjustable sensitivity.
-  It is heuristic and may also respond to other sharp sounds.
+- The editor decodes the original audio track offline through Android MediaCodec, collecting 5 ms transient energy, crest, high-frequency, rise and decay features. Candidate times and a waveform appear before export; selected onset is reused for preview and export. The heuristic may react to other sharp sounds. Native MediaMetadataRetriever supplies zoomable timeline thumbnails, independent of the playback decoder. The compact editor keeps preview and export controls in view.
 - The APK has no Internet permission; video and audio stay on the device.
 - MediaRecorder chooses MP4 if the Android WebView supports it, otherwise WebM.
 
