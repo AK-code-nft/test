@@ -26,7 +26,7 @@
   .record-timer{font-size:clamp(14px,3.6vw,24px);padding:clamp(7px,1.7vw,13px) clamp(12px,3vw,22px);bottom:clamp(24px,5vw,38px)}
 }
 @media (max-width:420px) and (max-height:730px){.app{padding-top:10px}.brand p,.local{display:none}.view{padding-bottom:10px}.controls{padding:12px}.range-labels{margin-bottom:9px}.secondary{min-height:44px}.primary{min-height:53px}footer{margin-top:7px}}
-#importSource{position:fixed;left:-1000px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+#renderSource{position:fixed;left:-1000px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .inputs{margin-bottom:20px;display:grid;gap:10px}.inputs .primary{margin-top:0}.inputs .secondary{min-width:0}
 #effects{border-top:1px solid var(--line);padding-top:16px}
 .focus-tip{font-size:clamp(13px,3.2vw,21px);line-height:1.4;color:#aab8ca;margin:4px 0 15px}
@@ -55,3 +55,9 @@ canvas{touch-action:pan-y}
 .processing-bar .primary:disabled{opacity:1;background:#33495e;color:#b1d9ff}
 #finishEarly{width:100%;margin-top:8px}
 .controls:has(#effects[hidden]):has(#inputs[hidden]):has(#actions[hidden]){padding:10px 14px}
+
+/* Native compositor playback below a transparent weather overlay. */
+#importSource{z-index:0;object-fit:cover;pointer-events:none}
+#canvas{z-index:1;pointer-events:none}
+#result{z-index:2}
+#empty{z-index:3}

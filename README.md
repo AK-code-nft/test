@@ -5,8 +5,8 @@ effect after an audible finger snap, and saving/sharing the processed video thro
 Android's generic share sheet. It creates a standard video attachment.
 
 - CameraX records MP4 through a native Android capture screen (front camera by default). Permissions are requested when it opens. The winter effect is applied after capture.
-- Gallery videos can be processed locally as well. The timeline allows precise manual onset, or snap detection; the effect can also be started during rendering.
-- The original video pixels are untouched except where individual snow particles overlap. Independent rear and front layers use depth, flutter, gravity, gusts, and short optical motion blur. The person mask applies only to the transparent rear particle layer. There is no background replacement, fog veil, global color grading, or face-centered filter. Intensity has a nonlinear upper range with considerably more particles, stronger gusts and wind-driven powder, while lower settings retain light snowfall.
+- Gallery videos can be processed locally as well. Preview uses the visible source video with native playback audio and a transparent snow layer; a separate playback decoder and audio graph are used only for export. The timeline allows precise manual onset, or snap detection; the effect can also be started during rendering.
+- The original video pixels are untouched except where individual snow particles overlap. Independent rear and front layers use depth, flutter, gravity, gusts, and short optical motion blur. The person mask applies only to the transparent rear particle layer. There is no background replacement, fog veil, global color grading, or face-centered filter. Front and rear intensity controls are independent. The rear layer also uses three seamless, wind-driven particle fields masked exclusively behind the person, with no background replacement.
 - The person mask uses an on-device bundled MediaPipe Selfie Segmentation model
   (Apache-2.0); if that model is unavailable, the effect falls back to unmasked snowfall without a portrait halo.
 - The snap detector uses transient energy, spectral features and adjustable sensitivity.

@@ -17,6 +17,7 @@
     </header>
     <section class="view">
       <div class="rim" id="rim">
+        <video id="importSource" playsinline muted preload="auto" hidden></video>
         <canvas id="canvas" width="720" height="720" aria-label="Предпросмотр видео со снегом"></canvas>
         <video id="result" playsinline controls hidden></video>
         <div class="empty" id="empty">
@@ -58,12 +59,12 @@
           <div class="range-labels"><span>Начало</span><span id="snowTimeMax">01:00</span></div>
         </div>
       </div>
-      <div class="setting"><label for="density">Снегопад</label><output id="densityText">72%</output></div>
-      <input id="density" type="range" min="0" max="100" value="72">
+      <div class="setting"><label for="density">Снег спереди</label><output id="densityText">50%</output></div>
+      <input id="density" type="range" min="0" max="100" value="50">
       <div class="range-labels"><span>Лёгкий снег</span><span>Сильная метель</span></div>
-      <div class="setting"><label for="background">Снег позади</label><output id="backgroundText">85%</output></div>
-      <input id="background" type="range" min="0" max="100" value="85">
-      <div class="range-labels"><span>Без снега позади</span><span>Густой снег позади</span></div>
+      <div class="setting"><label for="background">Метель позади</label><output id="backgroundText">100%</output></div>
+      <input id="background" type="range" min="0" max="100" value="100">
+      <div class="range-labels"><span>Без снега позади</span><span>Очень сильная метель</span></div>
       <p class="focus-tip" id="focusTip" hidden>Снег позади человека. Исходный фон не меняется.</p>
       <div class="snap-panel" id="snapPanel">
         <div class="setting"><label for="sensitivity">Чувствительность щелчка</label><output id="sensitivityText">Средняя</output></div>
@@ -88,7 +89,7 @@
     <footer>До 60 секунд · круглое видео · без загрузки на сервер<br><small>Обычный видеофайл для отправки в любое приложение.</small></footer>
   </main>
   <video id="source" playsinline muted></video>
-  <video id="importSource" playsinline muted preload="auto"></video>
+  <video id="renderSource" playsinline muted preload="metadata"></video>
   <script src="segmentation/selfie_segmentation.js"></script>
   <script src="snow-engine.js"></script>
   <script src="app.js"></script>

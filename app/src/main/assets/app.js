@@ -1,11 +1,12 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:false}), source=$('source'), imported=$('importSource'), result=$('result'), rim=$('rim');
+const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:true}), source=$('source'), previewVideo=$('importSource'), renderVideo=$('renderSource'), result=$('result'), rim=$('rim');
+let imported=previewVideo;
 const start=$('start'), flip=$('flip'), mic=$('mic'), density=$('density'), background=$('background'), timer=$('timer'), status=$('status');
 const SIZE=720, MAX_MS=60000, BGSIZE=360;
 let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, recorder=null, recordingStream=null, chunks=[], file=null, fileURL=null, importURL=null, importDuration=0, captureLimit=MAX_MS, startedAt=0, stopDeadline=null, animation=0, lastFrame=performance.now();
 let audioContext=null, importAudioNode=null, importAudioDestination=null, requestedVideo=0;
-let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, previewAudioConnected=false;
+let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null;
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):Math.max(0,(performance.now()-startedAt)/1000)}
@@ -25,9 +26,7 @@ function syncTimeline(){
 }
 function fmtFine(sec){return fmtTime(sec)+'.'+Math.floor((sec-Math.floor(sec))*10+.0001)}
 function stopEditor(){
-  editorPlaying=false;imported.pause();imported.muted=true;
-  if(previewAudioConnected&&importAudioNode&&audioContext){try{importAudioNode.disconnect(audioContext.destination)}catch{}}
-  previewAudioConnected=false;
+  editorPlaying=false;previewVideo.pause();previewVideo.muted=true;
 }
 function seekEditor(t){if(state!=='ready'||mode!=='import')return;imported.currentTime=clamp(t,0,captureLimit/1000);segmentedMaskReady=false;syncTimeline()}
 function configureTimeline(){
@@ -43,7 +42,7 @@ let triggerAt=null, previewEnabled=false, snapCtx=null, snapInput=null, snapAnal
 let segmentedMaskReady=false, segmentBusy=false, segmenter=null, segmentLast=0, segmentFailed=false;
 const segInput=document.createElement('canvas'), segMask=document.createElement('canvas');segInput.width=segInput.height=segMask.width=segMask.height=BGSIZE;
 const segInputCtx=segInput.getContext('2d'), segMaskCtx=segMask.getContext('2d',{willReadFrequently:true});
-let segmentJob=null;
+let segmentJob=null,lastMaskVideo=null,lastMaskTime=-1;
 function normalizeMask(mask){
   segMaskCtx.clearRect(0,0,BGSIZE,BGSIZE);segMaskCtx.drawImage(mask,0,0,BGSIZE,BGSIZE);
   const data=segMaskCtx.getImageData(0,0,BGSIZE,BGSIZE),p=data.data;
@@ -67,15 +66,16 @@ function initSegmentation(){
     segmenter.setOptions({modelSelection:1});
     segmenter.onResults(r=>{
       if(!r.segmentationMask||!segmentJob||segmentJob.request!==requestedVideo)return;
-      if(mode==='import'&&Math.abs(imported.currentTime-segmentJob.time)>.60)return;
+      if(mode==='import'&&(segmentJob.video!==imported||Math.abs(imported.currentTime-segmentJob.time)>.60))return;
       try{segmentedMaskReady=normalizeMask(r.segmentationMask)}catch(e){segmentFailed=true;segmentedMaskReady=false}
     });
   }catch(e){segmentFailed=true;segmenter=null}
 }
 function updateSegmentation(video,mirror,now){
-  if(!segmenter||segmentFailed||segmentBusy||now-segmentLast<90||!video||video.readyState<2)return;
+  if(!segmenter||segmentFailed||segmentBusy||now-segmentLast<90||!video||video.readyState<2||video.seeking)return;
+  if(video.paused&&segmentedMaskReady&&lastMaskVideo===video&&Math.abs(video.currentTime-lastMaskTime)<.008)return;
   segmentLast=now;segInputCtx.clearRect(0,0,BGSIZE,BGSIZE);if(!drawCropped(segInputCtx,video,BGSIZE,mirror))return;
-  segmentBusy=true;segmentJob={request:requestedVideo,time:video.currentTime};
+  segmentBusy=true;segmentJob={request:requestedVideo,time:video.currentTime,video};lastMaskVideo=video;lastMaskTime=video.currentTime;
   segmenter.send({image:segInput}).catch(()=>{segmentFailed=true;segmentedMaskReady=false}).finally(()=>{segmentBusy=false});
 }
 function activateSnow(manual=false){
@@ -131,11 +131,20 @@ function drawCropped(target,video,size,mirror=false){
   return true;
 }
 function draw(now){
+  if(state==='done'){animation=requestAnimationFrame(draw);return}
+  // Do not render a 30 fps export or preview overlay at the device's 60/120 Hz
+  // display refresh rate. Native preview video continues playing independently.
+  if((state==='ready'||state==='recording')&&now-lastFrame<28){animation=requestAnimationFrame(draw);return}
   lastFrame=now;
   const activeVideo=mode==='import'?imported:mode==='camera'&&cameraStream?source:null, mirror=mode==='camera'&&facing==='user';
-  ctx.fillStyle='#101522';ctx.fillRect(0,0,SIZE,SIZE);
+  // During ordinary preview, WebView presents the original <video> element
+  // directly with its original sound. Canvas contains ONLY transparent snow.
+  // Never copy video frames through canvas or WebAudio in the preview path.
+  const directPreview=mode==='import'&&state==='ready'&&imported===previewVideo&&previewVideo.readyState>=2&&previewVideo.videoWidth>0;
+  ctx.clearRect(0,0,SIZE,SIZE);
+  if(!directPreview){ctx.fillStyle='#101522';ctx.fillRect(0,0,SIZE,SIZE)}
   ctx.save();ctx.beginPath();ctx.arc(SIZE/2,SIZE/2,SIZE/2,0,Math.PI*2);ctx.clip();
-  const drawn=drawCropped(ctx,activeVideo,SIZE,mirror);
+  const drawn=directPreview?true:drawCropped(ctx,activeVideo,SIZE,mirror);
   if(!drawn){const g=ctx.createRadialGradient(320,270,5,320,270,530);g.addColorStop(0,'#2d4d70');g.addColorStop(1,'#101522');ctx.fillStyle=g;ctx.fillRect(0,0,SIZE,SIZE)}
   if(drawn)updateSegmentation(activeVideo,mirror,now);
   if(state==='recording'&&triggerMode==='manual'&&effectStartTime===null&&elapsedSeconds()>=selectedSnowTime){
@@ -144,10 +153,10 @@ function draw(now){
   detectSnap(now);
   const sourceSec=mode==='import'&&drawn?imported.currentTime:state==='recording'?elapsedSeconds():now/1000;
   const effect=!drawn?1:state==='recording'?effectAt(sourceSec,effectStartTime):state==='ready'&&mode==='import'&&triggerMode==='manual'?effectAt(sourceSec,selectedSnowTime):previewEnabled?1:0;
-  const snowfall=Number(density.value)/100;
+  const foreground=Number(density.value)/100,rear=Number(background.value)/100;
   const hasMask=drawn&&segmentedMaskReady;
-  if(hasMask)snowEngine.behind(ctx,segMask,sourceSec,snowfall,effect,Number(background.value)/100);
-  snowEngine.front(ctx,sourceSec,snowfall,effect,hasMask);
+  if(hasMask)snowEngine.behind(ctx,segMask,sourceSec,rear,effect);
+  snowEngine.front(ctx,sourceSec,foreground,effect);
   ctx.globalAlpha=1;ctx.restore();
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();
@@ -165,7 +174,7 @@ function setState(next){
   state=next;
   const rec=state==='recording', ready=state==='ready', done=state==='done', pending=state==='loading'||state==='processing';
   $('empty').hidden=state!=='idle'&&state!=='loading';
-  canvas.hidden=done;result.hidden=!done;timer.hidden=!rec;rim.classList.toggle('recording',rec);
+  canvas.hidden=done;result.hidden=!done;previewVideo.hidden=!(mode==='import'&&(ready||next==='loading'));timer.hidden=!rec;rim.classList.toggle('recording',rec);
   flip.hidden=mode!=='camera';flip.disabled=!ready;mic.disabled=rec||pending||done;
   density.disabled=done||pending; background.disabled=done||pending;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';
@@ -190,9 +199,40 @@ function releaseImportAudio(){
   if(importAudioDestination){importAudioDestination.stream.getTracks().forEach(t=>t.stop());importAudioDestination=null}
 }
 function unloadImport(){
-  stopEditor();imported.removeAttribute('src');imported.load();releaseImportAudio();
+  stopEditor();releaseImportAudio();
+  for(const video of [previewVideo,renderVideo]){video.pause();video.muted=true;video.removeAttribute('src');video.load()}
+  imported=previewVideo;lastMaskVideo=null;lastMaskTime=-1;
   if(importURL)URL.revokeObjectURL(importURL);importURL=null;importDuration=0;
 }
+function waitVideoReady(video){
+  return new Promise((resolve,reject)=>{
+    if(video.readyState>=2){resolve();return}
+    const cleanup=()=>{clearTimeout(timeout);video.removeEventListener('loadeddata',ok);video.removeEventListener('error',fail)};
+    const ok=()=>{cleanup();resolve()};const fail=()=>{cleanup();reject(new Error('invalid video'))};
+    const timeout=setTimeout(()=>{cleanup();reject(new Error('video load timeout'))},12000);
+    video.addEventListener('loadeddata',ok,{once:true});video.addEventListener('error',fail,{once:true});
+    video.play().catch(()=>{});
+  });
+}
+async function seekToStart(video){
+  video.pause();
+  if(video.currentTime<.004&&!video.seeking)return;
+  await new Promise((resolve,reject)=>{
+    const done=()=>{clearTimeout(timeout);video.removeEventListener('seeked',done);resolve()};
+    const timeout=setTimeout(()=>{video.removeEventListener('seeked',done);reject(new Error('seek timeout'))},4500);
+    video.addEventListener('seeked',done,{once:true});video.currentTime=0;
+  });
+}
+async function prepareRenderVideo(){
+  // A separate decoder is used for export only. The preview player is never
+  // attached to a MediaElementAudioSourceNode, which would reroute its audio.
+  imported=renderVideo;renderVideo.muted=true;
+  if(renderVideo.getAttribute('src')!==importURL){renderVideo.src=importURL;renderVideo.load()}
+  await waitVideoReady(renderVideo);await seekToStart(renderVideo);
+  segmentedMaskReady=false;lastMaskVideo=null;lastMaskTime=-1;
+}
+function returnToPreview(){renderVideo.pause();renderVideo.muted=true;imported=previewVideo;segmentedMaskReady=false;lastMaskVideo=null;lastMaskTime=-1}
+
 window.onNativeCaptureError=(error)=>message(error,error!=='Запись отменена.');
 function fmtTime(sec){sec=Math.max(0,Math.floor(sec));return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
 async function openCamera(){
@@ -216,16 +256,9 @@ async function loadImport(selected){
   const req=++requestedVideo;stopCamera();unloadImport();releaseSnap();segmentedMaskReady=false;previewEnabled=false;triggerAt=null;mode='import';initSegmentation();setState('loading');message('Открываю видео…');
   try{
     importURL=URL.createObjectURL(selected);imported.muted=true;imported.src=importURL;imported.load();
-    await new Promise((resolve,reject)=>{
-      const timeout=setTimeout(()=>reject(new Error('timeout')),12000);
-      const ok=()=>{clearTimeout(timeout);resolve()};const fail=()=>{clearTimeout(timeout);reject(new Error('invalid video'))};
-      if(imported.readyState>=2){ok();return}
-      imported.addEventListener('loadeddata',ok,{once:true});imported.addEventListener('error',fail,{once:true});
-      // Some mobile browsers decode a local video only after play is requested.
-      imported.play().catch(()=>{});
-    });
+    await waitVideoReady(previewVideo);await seekToStart(previewVideo);
     if(req!==requestedVideo)return;
-    imported.pause();imported.currentTime=0;
+    imported.pause();
     importDuration=Number.isFinite(imported.duration)?imported.duration:60;
     captureLimit=Math.min(MAX_MS,importDuration*1000);
     configureTimeline();setState('ready');syncTimeline();
@@ -246,7 +279,7 @@ async function addImportedAudio(stream){
   try{
     const Ctx=window.AudioContext||window.webkitAudioContext;
     if(!Ctx)throw new Error('unsupported');
-    if(!audioContext){audioContext=new Ctx();importAudioNode=audioContext.createMediaElementSource(imported)}
+    if(!audioContext){audioContext=new Ctx({latencyHint:'interactive'});importAudioNode=audioContext.createMediaElementSource(renderVideo)}
     await audioContext.resume();
     releaseImportAudio();
     importAudioDestination=audioContext.createMediaStreamDestination();importAudioNode.connect(importAudioDestination);
@@ -261,16 +294,17 @@ async function beginRecording(){
   stopEditor();setState('processing');message(exporting?'Подготавливаю обработку…':'Подготавливаю запись…');resetTrigger();
   let audioOK=true;
   try{
-    recordingStream=canvas.captureStream(30);
     captureLimit=exporting?Math.min(MAX_MS,importDuration*1000):MAX_MS;
-    if(exporting){
-      imported.pause();if(imported.currentTime>.01)imported.currentTime=0;
-      audioOK=await addImportedAudio(recordingStream);
-    }else if(micEnabled)cameraStream.getAudioTracks().forEach(t=>recordingStream.addTrack(t));
+    if(exporting)await prepareRenderVideo();
+    // Allow an opaque first composition before captureStream starts.
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    recordingStream=canvas.captureStream(30);
+    if(exporting)audioOK=await addImportedAudio(recordingStream);
+    else if(micEnabled)cameraStream.getAudioTracks().forEach(t=>recordingStream.addTrack(t));
     const snapOK=triggerMode==='auto'?await armSnap(exporting):true;
     recorder=chooseRecorder(recordingStream);chunks=[];
     recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-    recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
+    recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();if(exporting)returnToPreview();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
     recorder.onstop=finishRecording;
     recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
     message(triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':exporting?'Обработка идёт — ждём щелчка на видео.':'Идёт запись — щёлкни пальцами.',!audioOK);
@@ -280,19 +314,20 @@ async function beginRecording(){
   }catch(e){
     imported.pause();releaseSnap();releaseImportAudio();
     if(recorder&&recorder.state!=='inactive'){recorder.onstop=null;recorder.stop()}
-    if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());setState('ready');message('Не удалось начать обработку видео. Попробуй другое MP4.',true)
+    if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());if(exporting)returnToPreview();setState('ready');message('Не удалось начать обработку видео. Попробуй другое MP4.',true)
   }
 }
 function stopRecording(){if(state!=='recording')return;clearTimeout(stopDeadline);if(mode==='import')imported.pause();setState('processing');message('Сохраняю видео…');if(recorder&&recorder.state!=='inactive')recorder.stop()}
 function finishRecording(){
   if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());
   recordingStream=null;releaseSnap();releaseImportAudio();
+  if(mode==='import')returnToPreview();
   if(!chunks.length){setState('ready');message('Получился пустой файл. Попробуй ещё раз.',true);return}
   const raw=chunks[0]?.type||recorder?.mimeType||'video/webm', mp4=raw.includes('mp4'), type=mp4?'video/mp4':'video/webm',ext=mp4?'mp4':'webm';
   const stamp=new Date().toISOString().replace(/[:.]/g,'-');
   file=new File(chunks,'SnowCircle-'+stamp+'.'+ext,{type});
   if(fileURL)URL.revokeObjectURL(fileURL);fileURL=URL.createObjectURL(file);result.src=fileURL;result.load();
-  if(mode==='camera')stopCamera();else{imported.pause();imported.muted=true}
+  if(mode==='camera')stopCamera();else stopEditor()
   setState('done');message(mp4?'MP4 готов. Нажми «Поделиться», чтобы выбрать приложение.':'Видео готово в WebM. Для некоторых приложений может потребоваться MP4.');
 }
 $('choose').addEventListener('click',()=>$('videoFile').click());
@@ -314,8 +349,7 @@ $('playPreview').addEventListener('click',async()=>{
   else {
     if(imported.currentTime>=captureLimit/1000-.05)imported.currentTime=0;
     try{
-      if(importAudioNode&&audioContext&&micEnabled){importAudioNode.connect(audioContext.destination);previewAudioConnected=true;await audioContext.resume()}
-      imported.muted=!micEnabled;await imported.play();editorPlaying=true;
+      previewVideo.muted=!micEnabled;await previewVideo.play();editorPlaying=true;
     }catch(e){stopEditor();message('Не удалось воспроизвести видео.',true)}
   }
   syncTimeline();
@@ -328,7 +362,7 @@ flip.addEventListener('click',()=>{if(state!=='ready'||mode!=='camera')return;fa
 mic.addEventListener('click',()=>{if(state!=='idle'&&state!=='ready')return;micEnabled=!micEnabled;mic.setAttribute('aria-pressed',String(micEnabled));mic.querySelector('span').textContent=micEnabled?'Звук вкл.':'Звук выкл.';if(state==='ready'&&mode==='camera')openCamera()});
 density.addEventListener('input',()=>{$('densityText').value=density.value+'%'});
 background.addEventListener('input',()=>{$('backgroundText').value=background.value+'%'});
-imported.addEventListener('ended',()=>{if(state==='recording'&&mode==='import')stopRecording();else if(state==='ready'){stopEditor();syncTimeline()}});
+for(const video of [previewVideo,renderVideo])video.addEventListener('ended',()=>{if(video!==imported)return;if(state==='recording'&&mode==='import')stopRecording();else if(state==='ready'){stopEditor();syncTimeline()}});
 let exportingNative=false;
 async function nativeExport(share){
   if(!file||exportingNative)return;
@@ -351,7 +385,7 @@ $('share').addEventListener('click',()=>nativeExport(true));
 $('download').addEventListener('click',()=>nativeExport(false));
 $('retake').addEventListener('click',()=>{
   result.pause();result.removeAttribute('src');result.load();if(fileURL)URL.revokeObjectURL(fileURL);fileURL=null;file=null;
-  if(mode==='import'&&importURL){imported.pause();imported.currentTime=0;editorPlaying=false;segmentedMaskReady=false;setState('ready');syncTimeline();message('Измени момент запуска или эффект и обработай видео снова.')}
+  if(mode==='import'&&importURL){returnToPreview();imported.pause();imported.currentTime=0;editorPlaying=false;segmentedMaskReady=false;setState('ready');syncTimeline();message('Измени момент запуска или эффект и обработай видео снова.')}
   else{mode=null;setState('idle');message('Выбери видео или включи камеру.')}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='recording')stopRecording()});
