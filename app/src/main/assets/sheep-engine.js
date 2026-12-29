@@ -169,7 +169,7 @@
       if(t>=1){
         const q=clamp(reveal/.25),visible=smooth(0,.52,q),settling=smooth(0,.75,q);
         const bounce=q>.52?Math.sin(Math.PI*clamp((q-.52)/.48))*.045:0;
-        const bigY=lerp(.54,.65,settling)-bounce,bigW=lerp(.53,.62,settling);
+        const bigY=lerp(.49,.59,settling)-bounce,bigW=lerp(.53,.64,settling);
         this.toy(target,N*.5,bigY*N,N*bigW,lerp(-.14,.03,settling),false,visible,1,settling>.5);
         const settled=[],falling=[];
         for(const p of this.layout(count)){
