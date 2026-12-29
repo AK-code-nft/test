@@ -35,10 +35,9 @@ function configureTimeline(){
   $('timeline').max=len;$('snowTime').max=Math.max(0,len-.05);$('snowTimeMax').textContent=fmtTime(Math.ceil(len));
   selectedSnowTime=0;triggerMode='auto';editorPlaying=false;syncTimeline();
 }
-function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека — по контуру всего тела.':segmentFailed?'Отделение фона недоступно: метель без маски, без ореола.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
+function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
 
-const bgCanvas=document.createElement('canvas');bgCanvas.width=bgCanvas.height=BGSIZE;
-const bgCtx=bgCanvas.getContext('2d');
+const snowEngine=new SnowEngine(SIZE);
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
 let segmentedMaskReady=false, segmentBusy=false, segmenter=null, segmentLast=0, segmentFailed=false;
@@ -124,77 +123,12 @@ function detectSnap(now){
   if(peak>.025+(1-sense)*.075&&rms>rmsGate&&peak/(rms+.0001)>2.35&&sharp>.38&&(high/(total+1e-10))>.15+(1-sense)*.14)activateSnow(false);
   else snapBaseline=snapBaseline*.985+Math.min(rms,.035)*.015;
 }
-// Repeatable, depth-separated atmospheric snowfall. The pattern is tied to
-// the source timestamp (not UI/processing wall time), so scrubbing is predictable.
-function rng(seed){return ()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
-const random=rng(122967), snowAtlas=Array.from({length:3},(_,layer)=>Array.from({length:8},()=>makeSnowTexture(layer)));
-function makeSnowTexture(layer){
-  const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
-  // Irregular ice grains, softened according to depth, never star icons.
-  const blur=layer===2?5:layer===0?2.2:.9;g.filter='blur('+blur+'px)';
-  for(let i=0;i<9;i++){
-    const x=32+(random()-.5)*17,y=32+(random()-.5)*15,r=3+random()*11;
-    g.globalAlpha=.25+random()*.45;g.fillStyle='#f3f8ff';g.beginPath();g.ellipse(x,y,r,r*(.5+random()*.45),random()*Math.PI,0,Math.PI*2);g.fill();
-  }
-  g.globalAlpha=1;return c;
-}
-const layers=[
-  {count:410,size:[2.0,6.0],speed:[36,85],alpha:[.23,.62],drift:[65,150]},
-  {count:155,size:[4.0,10.5],speed:[100,200],alpha:[.38,.86],drift:[120,260]},
-  {count:32,size:[9,27],speed:[200,380],alpha:[.30,.66],drift:[230,430]}
-];
-const particles=layers.map((l,layer)=>Array.from({length:l.count},()=>{
-  const between=([a,b])=>a+random()*(b-a);
-  return {x:random()*(SIZE+220)-110,y:random()*(SIZE+220)-110,size:between(l.size),speed:between(l.speed),
-    drift:between(l.drift),alpha:between(l.alpha),phase:random()*Math.PI*2,wobble:6+random()*35,
-    variant:Math.floor(random()*8),rotation:random()*Math.PI,spin:(random()-.5)*.8};
-}));
-function wrap(v){const span=SIZE+220;return ((v+110)%span+span)%span-110}
-function drawLayer(g,layer,sec,strength,countMultiplier=1,scale=1){
-  if(strength<=0)return;
-  const list=particles[layer],count=Math.min(list.length,Math.round(list.length*strength*countMultiplier));
-  const wind=28*Math.sin(sec*.7)+13*Math.sin(sec*1.6);
-  for(let i=0;i<count;i++){
-    const p=list[i],gust=Math.sin(sec*1.45+p.phase);
-    const x=wrap(p.x+p.drift*sec+wind+p.wobble*gust),y=wrap(p.y+p.speed*sec+p.wobble*.64*Math.sin(sec*1.1+p.phase));
-    const ang=Math.atan2(p.speed,p.drift),stretch=1+(layer===0?.8:layer===1?1.18:1.55)*(p.drift/300+.35);
-    const size=p.size*scale,alpha=p.alpha*Math.min(1,strength*2);
-    g.save();g.translate(x*scale,y*scale);g.rotate(ang+p.rotation*.16+.12*gust);
-    g.globalAlpha=alpha;g.drawImage(snowAtlas[layer][p.variant],-size*stretch,-size,size*2*stretch,size*2);g.restore();
-  }
-}
-// Precompute a low-contrast, horizontally elongated powder cloud texture.
-const driftFog=document.createElement('canvas');driftFog.width=720;driftFog.height=360;
-const fog=driftFog.getContext('2d');
-for(let i=0;i<48;i++){
-  const x=random()*720,y=random()*360,r=30+random()*85;
-  fog.save();fog.translate(x,y);fog.scale(2.6,.65);const grad=fog.createRadialGradient(0,0,0,0,0,r);
-  grad.addColorStop(0,'rgba(218,229,239,'+(.025+random()*.065)+')');grad.addColorStop(1,'rgba(218,229,239,0)');
-  fog.fillStyle=grad;fog.fillRect(-r,-r,r*2,r*2);fog.restore();
-}
 function drawCropped(target,video,size,mirror=false){
   if(!video||video.readyState<2||!video.videoWidth)return false;
   const sw=video.videoWidth,sh=video.videoHeight,crop=Math.min(sw,sh), sx=(sw-crop)/2,sy=(sh-crop)/2;
   target.save();if(mirror){target.translate(size,0);target.scale(-1,1)}
   target.drawImage(video,sx,sy,crop,crop,0,0,size,size);target.restore();
   return true;
-}
-function weatherBackground(sec,effect,amount){
-  const t=Number(background.value)/100*effect;if(t<=0)return;
-  const g=bgCtx,scale=BGSIZE/SIZE;
-  g.clearRect(0,0,BGSIZE,BGSIZE);
-  // A veil of suspended snow, not a head-centered gradient or a fake aperture.
-  // Never apply artificial circular masking if ML segmentation is unavailable.
-  g.fillStyle='rgba(185,205,219,'+(segmentedMaskReady?.58*t:.09*t)+')';g.fillRect(0,0,BGSIZE,BGSIZE);
-  const offset=((sec*48)%BGSIZE+BGSIZE)%BGSIZE;
-  g.save();g.globalAlpha=(segmentedMaskReady?.85:.30)*t;
-  g.drawImage(driftFog,offset-BGSIZE,0,BGSIZE,BGSIZE);g.drawImage(driftFog,offset,0,BGSIZE,BGSIZE);g.restore();
-  if(segmentedMaskReady){
-    drawLayer(g,0,sec,amount*t,1,scale);
-    drawLayer(g,1,sec,amount*t,.74,scale);
-    g.save();g.globalCompositeOperation='destination-out';g.drawImage(segMask,0,0,BGSIZE,BGSIZE);g.restore();
-  }
-  ctx.drawImage(bgCanvas,0,0,SIZE,SIZE);
 }
 function draw(now){
   lastFrame=now;
@@ -210,18 +144,10 @@ function draw(now){
   detectSnap(now);
   const sourceSec=mode==='import'&&drawn?imported.currentTime:state==='recording'?elapsedSeconds():now/1000;
   const effect=!drawn?1:state==='recording'?effectAt(sourceSec,effectStartTime):state==='ready'&&mode==='import'&&triggerMode==='manual'?effectAt(sourceSec,selectedSnowTime):previewEnabled?1:0;
-  const strength=Number(density.value)/100*effect;
-  if(drawn&&effect>0){
-    // A very light camera-wide grade makes the weather feel integrated.
-    ctx.save();ctx.globalAlpha=.045*effect;ctx.fillStyle='#c1d9e7';ctx.fillRect(0,0,SIZE,SIZE);ctx.restore();
-    weatherBackground(sourceSec,effect,strength);
-  }
-  // Foreground flakes traverse the entire image, including the face; no repelling
-  // particles, halo, or density calculation dependent on head coordinates.
-  const showForeground=drawn&&segmentedMaskReady?.36:1;
-  drawLayer(ctx,0,sourceSec,strength,showForeground);
-  drawLayer(ctx,1,sourceSec,strength,.66);
-  drawLayer(ctx,2,sourceSec,strength,.52);
+  const snowfall=Number(density.value)/100;
+  const hasMask=drawn&&segmentedMaskReady;
+  if(hasMask)snowEngine.behind(ctx,segMask,sourceSec,snowfall,effect,Number(background.value)/100);
+  snowEngine.front(ctx,sourceSec,snowfall,effect,hasMask);
   ctx.globalAlpha=1;ctx.restore();
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();

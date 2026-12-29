@@ -6,7 +6,7 @@ Android's generic share sheet. It creates a standard video attachment.
 
 - CameraX records MP4 through a native Android capture screen (front camera by default). Permissions are requested when it opens. The winter effect is applied after capture.
 - Gallery videos can be processed locally as well. The timeline allows precise manual onset, or snap detection; the effect can also be started during rendering.
-- Snow and background strength are independent. Timestamp-based, depth-separated wind-driven flakes and atmospheric mist use the person mask (no radial fallback or face-centered particle suppression).
+- The original video pixels are untouched except where individual snow particles overlap. Independent rear and front layers use depth, flutter, gravity, gusts, and short optical motion blur. The person mask applies only to the transparent rear particle layer. There is no background replacement, fog veil, global color grading, or face-centered filter.
 - The person mask uses an on-device bundled MediaPipe Selfie Segmentation model
   (Apache-2.0); if that model is unavailable, the effect falls back to unmasked snowfall without a portrait halo.
 - The snap detector uses transient energy, spectral features and adjustable sensitivity.
