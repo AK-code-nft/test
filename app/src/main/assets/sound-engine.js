@@ -11,9 +11,9 @@
       normal=(.12*front+.10*rear+.78*rear*grow)*smooth(0,.35,age);
     }
     if(c.finalOn&&t>=c.finalStart){
-      const age=t-c.finalStart,sweep=Math.min(.42,c.finalDuration*.32);
+      const age=t-c.finalStart,sweep=(c.finalSweep??Math.min(1.35,c.finalDuration*.30));
       // The gust masks the change, then recedes under the bleeping flock.
-      const rise=smooth(0,Math.max(.06,sweep*.85),age),fade=1-smooth(sweep+.12,Math.min(c.finalDuration,sweep+1.6),age);
+      const rise=smooth(0,Math.max(.06,sweep*.87),age),fade=1-smooth(sweep+.06,Math.min(c.finalDuration,sweep+1.9),age);
       const blast=rise*(.27+.73*fade);
       normal=Math.max(normal*(1-smooth(0,sweep,age)),blast);
     }
@@ -21,7 +21,7 @@
   }
   function makeBleats(c){
     if(!c.finalOn||!c.layout?.length)return [];
-    const sweep=Math.min(.42,c.finalDuration*.32),rest=Math.max(.05,c.finalDuration-sweep),begin=c.finalStart+sweep,end=c.finalStart+c.finalDuration;
+    const sweep=(c.finalSweep??Math.min(1.35,c.finalDuration*.30)),rest=Math.max(.001,c.finalDuration-sweep),begin=c.finalStart+sweep,end=c.finalStart+c.finalDuration;
     const main={id:'big',time:begin+rest*.085,variant:0,rate:.86,pan:0,weight:1.04,end};
     return [main,...c.layout.map((p,i)=>{
       // One and only one call per small toy, timed to its arrival in the image.

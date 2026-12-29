@@ -1,5 +1,5 @@
-/* A deliberate snow-whiteout cut, then a lively plush-sheep pile.
-   No subject reconstruction, translucent face, or dependency on segmentation. */
+/* A turbulent, gradual snow squall that fully conceals the source scene,
+   then clears around a lively plush-sheep pile. Deterministic video-time animation. */
 (function(root){
   const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),lerp=(a,b,t)=>a+(b-a)*t;
   function smooth(a,b,t){t=clamp((t-a)/(b-a));return t*t*(3-2*t)}
@@ -42,36 +42,72 @@
         gr.addColorStop(0,warm?'rgba(255,255,255,.98)':'rgba(131,158,181,.66)');gr.addColorStop(sharp?.25:.45,warm?'rgba(247,252,255,.83)':'rgba(157,181,201,.40)');gr.addColorStop(1,warm?'rgba(255,255,255,0)':'rgba(176,197,213,0)');h.fillStyle=gr;h.fillRect(-36,-36,72,72);h.restore();return c};
       this.whiteFlake=makeFlake(true,true);this.greyFlake=makeFlake(false,false);
       this.flakes=Array.from({length:470},()=>({x:r(),y:r(),vx:.55+r()*1.75,vy:.055+r()*.46,w:.002+r()*.020,depth:r(),phase:r()*6.28,grey:r()<.25}));
+      // Two smoothly interpolated, wrapping turbulence fields. The low-resolution
+      // alpha mask is enlarged with hardware interpolation; there is no hard
+      // leading edge and no per-frame readback of source pixels.
+      this.maskSize=112;this.mask=make(this.maskSize);this.maskCtx=this.mask.getContext('2d');
+      this.maskImage=this.maskCtx.createImageData(this.maskSize,this.maskSize);
+      this.coverLayer=make(384);this.coverCtx=this.coverLayer.getContext('2d');
+      this.noiseFields=[{n:9,values:Float32Array.from({length:81},()=>r()*2-1)},
+                        {n:23,values:Float32Array.from({length:529},()=>r()*2-1)}];
+      this.clouds=Array.from({length:23},()=>({x:r(),y:r(),phase:r()*6.28,scale:.32+r()*.48,speed:.5+r()*.7,opacity:.2+r()*.22}));
       this.layouts=new Map();
     }
     reset(){}
     ready(){return !!(this.sprite&&(this.sprite.naturalWidth||this.sprite.width)>0&&this.sprite.complete!==false)}
-    // The total duration changes only the sheep rain. Whiteout itself is a
-    // short fixed-time event, including for a ten-second ending.
-    timing(u,seconds){const dur=Math.max(.05,seconds||4),age=clamp(u)*dur;const sweep=Math.min(.42,dur*.32);return {age,sweep,t:clamp(age/sweep),reveal:clamp((age-sweep)/Math.max(.05,dur-sweep))}}
+    // The transition lasts about 1.2 seconds with the default four-second
+    // ending, leaving time for the sheep. Short endings scale proportionally.
+    static sweepSeconds(seconds){return Math.min(1.35,Math.max(.05,seconds||4)*.30)}
+    timing(u,seconds){const dur=Math.max(.05,seconds||4),age=clamp(u)*dur;const sweep=SheepEngine.sweepSeconds(dur);return {age,sweep,t:clamp(age/sweep),reveal:clamp((age-sweep)/Math.max(.001,dur-sweep))}}
     coverage(u,seconds){return this.timing(u,seconds).t>=1}
-    frontEdge(y,t,age){
-      // A moving ragged, slanted leading edge, not a global transparency fade.
-      const N=this.size;return N*(-.38+1.94*smooth(0,1,t)-.26*(y/N-.5)+.055*Math.sin(y/N*20-age*16)+.028*Math.sin(y/N*49+age*18))
+    noise(field,x,y){
+      const n=field.n,v=field.values;const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+      const a=fx*fx*(3-2*fx),b=fy*fy*(3-2*fy),x0=mod(ix,n),y0=mod(iy,n),x1=(x0+1)%n,y1=(y0+1)%n;
+      return lerp(lerp(v[y0*n+x0],v[y0*n+x1],a),lerp(v[y1*n+x0],v[y1*n+x1],a),b)
     }
     curtain(ctx,t,age){
       const N=this.size;
       if(t>=1){ctx.drawImage(this.plate,0,0,N,N);return}
       if(t<=0)return;
-      ctx.save();ctx.beginPath();ctx.moveTo(-2,-2);ctx.lineTo(this.frontEdge(0,t,age),-2);
-      for(let y=0;y<=N;y+=8)ctx.lineTo(this.frontEdge(y,t,age),y);
-      ctx.lineTo(-2,N+2);ctx.closePath();ctx.clip();ctx.drawImage(this.plate,0,0,N,N);ctx.restore();
-      // A narrow turbulent gust at the moving boundary hides the hard edge.
-      const strength=smooth(0,.1,t)*(1-smooth(.86,1,t));
-      for(let i=0;i<17;i++){const y=(i+.1)/16*N,edge=this.frontEdge(y,t,age);const w=N*(.18+.1*(.5+.5*Math.sin(i*2.27+age*13)));
-        ctx.save();ctx.globalAlpha=.94*strength;ctx.drawImage(this.powder,edge-w*.54,y-w*.5,w,w);ctx.restore()}
+      // The optically dense snow front rolls across the entire frame; the
+      // moving noise creates billowing pockets instead of a white wipe or
+      // stretched halo around the face. The original remains fully visible
+      // outside those pockets, until the squall has enveloped everything.
+      const m=this.maskSize,d=this.maskImage.data,front=-.54+2.18*smooth(0,1,t),fade=smooth(0,.14,t);
+      for(let y=0;y<m;y++)for(let x=0;x<m;x++){
+        const xx=x/(m-1),yy=y/(m-1),wind=age*2.7;
+        const large=this.noise(this.noiseFields[0],xx*3-wind,yy*4+age*.7);
+        const small=this.noise(this.noiseFields[1],xx*9-wind*2.7,yy*12+age*1.5);
+        const q=front-xx-.24*(yy-.5)+.28*large+.11*small;
+        const a=lerp(smooth(-.32,.32,q)*fade,1,smooth(.83,1,t));
+        const i=(y*m+x)*4;d[i]=255;d[i+1]=255;d[i+2]=255;d[i+3]=Math.round(255*a);
+      }
+      this.maskCtx.putImageData(this.maskImage,0,0);
+      const g=this.coverCtx;g.clearRect(0,0,384,384);g.drawImage(this.plate,0,0);
+      g.globalCompositeOperation='destination-in';g.drawImage(this.mask,0,0,384,384);g.globalCompositeOperation='source-over';
+      ctx.drawImage(this.coverLayer,0,0,N,N);
+    }
+    airbornePowder(ctx,age,t,reveal,foreground){
+      // Flying powder and overlapping gusts continue over the whiteout. Their
+      // contrast slowly falls once the scene is fully covered, so the first
+      // sheep becomes apparent through the moving storm, not a cut.
+      const N=this.size,build=smooth(0,.48,t),clear=1-smooth(.015,.68,reveal);
+      const amp=build*clear*(foreground?.65:.86);if(amp<.005)return;
+      ctx.save();
+      for(let i=foreground?12:0;i<(foreground?this.clouds.length:12);i++){
+        const p=this.clouds[i],x=mod(p.x+age*p.speed*.78,1.8)-.4,
+          y=mod(p.y+age*.13+.11*Math.sin(p.phase+age*2),1.4)-.2,w=N*p.scale;
+        ctx.globalAlpha=amp*p.opacity;ctx.save();ctx.translate(x*N,y*N);
+        ctx.rotate(.17+.16*Math.sin(p.phase+age));ctx.drawImage(this.powder,-w*.68,-w*.24,w*1.36,w*.48);ctx.restore()
+      }
+      ctx.restore()
     }
     weather(ctx,age,t,reveal,foreground){
       const N=this.size;
       // The leading gust is strongest for a fraction of a second. It remains
       // visibly snowy after the whiteout, without obscuring the plush toys.
-      const blast=smooth(0,.12,t)*(1-smooth(.02,.38,reveal));
-      const strength=foreground?.23+.77*blast:.55+.45*blast;
+      const blast=smooth(0,.67,t)*(1-smooth(.015,.68,reveal));
+      const strength=(foreground?.19+.81*blast:.48+.52*blast)*smooth(0,.13,t);
       const clock=age*(foreground?1.1:1),travel=clock*1.1+.26*(1-Math.exp(-clock/.20));
       const end=foreground?135:this.flakes.length;
       ctx.save();
@@ -93,13 +129,14 @@
       for(let row=0;row<rows.length&&items.length<count;row++){
         const spec=rows[row],n=Math.min(spec.n,count-items.length),half=Math.min(.38,Math.sqrt(Math.max(.02,.25-(spec.y-.5)**2))-.045)*(row>2?.76:1);
         for(let j=0;j<n;j++){
-          const x=.5+((n===1?0:j/(n-1)*2-1)*half)+(r()-.5)*.045;
-          items.push({x,y:spec.y+(r()-.5)*.055,w:spec.w*(.82+r()*.37),a:(r()-.5)*1.25,fromX:clamp(x+(r()-.5)*.47,.05,.95),fromRot:(r()-.5)*7.4,flip:r()<.5,depth:row,spawn:0,duration:0,hop:r()});
+          const x=.5+((n===1?0:j/(n-1)*2-1)*half)+(r()-.5)*.079;
+          const y=spec.y+(r()-.5)*.078;
+          items.push({x,y,w:spec.w*(.67+r()*.64),a:(r()-.5)*1.9,fromX:clamp(x+(r()-.5)*.68,.04,.96),fromRot:(r()-.5)*9,flip:r()<.5,depth:row,spawn:0,duration:0,hop:r(),sway:(r()-.5)*.20,fallOrigin:-.18-r()*.20});
         }
       }
       for(let i=0;i<items.length;i++){
-        items[i].spawn=.06+(i/Math.max(1,items.length-1))*.61+r()*.016;
-        items[i].duration=.23+r()*.07;
+        items[i].spawn=.035+(i/Math.max(1,items.length-1))*.58+r()*.041;
+        items[i].duration=.25+r()*.075;
       }
       this.layouts.set(count,items);return items
     }
@@ -116,21 +153,24 @@
       if(t>=1)return {x:p.x,y:p.y,a:p.a,sy:1,landed:true};
       if(t<.68){
         const q=clamp(t/.68),e=q*q;
-        return {x:lerp(p.fromX,p.x,q),y:lerp(-.22,p.y,e),a:lerp(p.fromRot,p.a,q),sy:1,landed:false}
+        return {x:lerp(p.fromX,p.x,q)+(p.sway||0)*Math.sin(Math.PI*q),y:lerp(p.fallOrigin??-.22,p.y,e),a:lerp(p.fromRot,p.a,q),sy:1,landed:false}
       }
-      const z=clamp((t-.68)/.32),second=z>.65,k=second?(z-.65)/.35:z/.65,amplitude=(second?.021:.083)*(p.hop*.6+.7);
-      return {x:p.x+Math.sin(k*Math.PI)*(second?.008:.025)*(p.flip?-1:1),y:p.y-Math.sin(k*Math.PI)*amplitude,a:p.a+Math.sin(k*Math.PI)*(second?.12:.38)*(p.flip?-1:1),sy:1-.15*Math.exp(-k*13),landed:true}
+      const z=clamp((t-.68)/.32),second=z>.66,k=second?(z-.66)/.34:z/.66,amplitude=(second?.022:.092)*(p.hop*.6+.7);
+      const arc=4*k*(1-k);
+      return {x:p.x+arc*(second?.012:.035)*(p.flip?-1:1),y:p.y-arc*amplitude,a:p.a+arc*(second?.14:.43)*(p.flip?-1:1),sy:1-(second?.08:.18)*Math.exp(-k*13),landed:true}
     }
     draw(target,u,count,seconds=4){
       if(!this.ready()||u<=0)return;
       const N=this.size,{age,t,reveal}=this.timing(u,seconds);
-      this.curtain(target,t,age);this.weather(target,age,t,reveal,false);
-      // A large plush sheep emerges from the whiteout before its small friends
-      // arrive. No transparent overlap with the original human face.
+      this.curtain(target,t,age);this.airbornePowder(target,age,t,reveal,false);this.weather(target,age,t,reveal,false);
+      // The large sheep appears where the person was, through the moving
+      // snow after the source has been fully concealed, rather than falling
+      // in from an unrelated edge of the frame. The small flock rains down.
       if(t>=1){
-        const q=clamp(reveal/.25),main={x:.5,y:.65,fromX:.48,fromRot:-.32,a:.03,flip:false,hop:.8};
-        const big=this.pose(main,q);
-        this.toy(target,big.x*N,big.y*N,N*.62,big.a,false,1,big.sy,big.landed);
+        const q=clamp(reveal/.25),visible=smooth(0,.52,q),settling=smooth(0,.75,q);
+        const bounce=q>.52?Math.sin(Math.PI*clamp((q-.52)/.48))*.045:0;
+        const bigY=lerp(.54,.65,settling)-bounce,bigW=lerp(.53,.62,settling);
+        this.toy(target,N*.5,bigY*N,N*bigW,lerp(-.14,.03,settling),false,visible,1,settling>.5);
         const settled=[],falling=[];
         for(const p of this.layout(count)){
           const f=(reveal-p.spawn)/p.duration;if(f<=0)continue;
@@ -140,7 +180,7 @@
         for(const p of settled)this.toy(target,p.x*N,p.y*N,p.w*N,p.a,p.flip,1,1,true);
         for(const {p,f} of falling){const z=this.pose(p,f);this.toy(target,z.x*N,z.y*N,p.w*N,z.a,p.flip,1,z.sy,z.landed)}
       }
-      this.weather(target,age,t,reveal,true)
+      this.airbornePowder(target,age,t,reveal,true);this.weather(target,age,t,reveal,true)
     }
   }
   root.SheepEngine=SheepEngine;if(typeof module!=='undefined')module.exports=SheepEngine;

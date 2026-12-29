@@ -207,7 +207,7 @@ function effectConfig(){
   return {snowOnset:(state==='recording'||state==='processing')?(effectStartTime??exportOnset):onsetTime(),
     windVolume:Number($('windVolume').value)/100,sheepVolume:Number($('sheepVolume').value)/100,
     front:Number(density.value)/100,rear:Number(background.value)/100,ramp:rampSeconds(),
-    finalOn:finalEnabled,finalStart:finalStart(),finalDuration:finalSeconds(),layout:finalEnabled?sheepEngine.layout(count):[]}
+    finalOn:finalEnabled,finalStart:finalStart(),finalDuration:finalSeconds(),finalSweep:SheepEngine.sweepSeconds(finalSeconds()),layout:finalEnabled?sheepEngine.layout(count):[]}
 }
 function wantsEffects(){const c=effectConfig();return (c.windVolume>0&&(c.snowOnset!==null||c.finalOn))||(c.sheepVolume>0&&c.finalOn)}
 async function preparePreviewEffects(){
@@ -340,7 +340,7 @@ function draw(now){
   const foreground=Number(density.value)/100,rear=Number(background.value)/100;
   const hasMask=drawn&&segmentedMaskReady;
   const finalU=drawn&&mode==='import'&&(state==='ready'||state==='recording')?finalProgress(sourceSec):0;
-  // The finale intentionally wipes the circle with an opaque whiteout.
+  // The finale gradually covers the circle with moving snow, then reveals toys.
   // Leave the original snowfall/segmentation untouched before the finale.
   if(snowAge!==null&&snowAge>0&&hasMask&&!finalCovered)
     snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
