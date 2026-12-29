@@ -188,7 +188,7 @@ public final class MainActivity extends Activity {
     }
     private static String mime(String p){
         if(p.endsWith(".html"))return "text/html";if(p.endsWith(".css"))return "text/css";if(p.endsWith(".js"))return "application/javascript";
-        if(p.endsWith(".wasm"))return "application/wasm";if(p.endsWith(".png"))return "image/png";if(p.endsWith(".json"))return "application/json";
+        if(p.endsWith(".wasm"))return "application/wasm";if(p.endsWith(".png"))return "image/png";if(p.endsWith(".webp"))return "image/webp";if(p.endsWith(".json"))return "application/json";
         return "application/octet-stream";
     }
     public final class ExportBridge {

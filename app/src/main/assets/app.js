@@ -8,12 +8,25 @@ let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, 
 let audioContext=null, importAudioNode=null, importAudioDestination=null, requestedVideo=0;
 let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null;
 let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
+let finalEnabled=false;
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):Math.max(0,(performance.now()-startedAt)/1000)}
 function effectAt(time,onset,duration=.8){return onset===null?0:smoothstep(onset,onset+duration,time)}
 function rampSeconds(){return clamp(Number(ramp.value)||4,1,30)}
 function onsetTime(){return triggerMode==='manual'?selectedSnowTime:autoTime}
+function finalSeconds(){return Math.max(.05,Math.min(captureLimit/1000,clamp(Number($('finalDuration').value)||4,2,10)))}
+function finalStart(){return Math.max(0,captureLimit/1000-finalSeconds())}
+function finalProgress(t){return finalEnabled?clamp((t-finalStart())/finalSeconds()):0}
+function canExport(){return onsetTime()!==null||(finalEnabled&&sheepEngine.ready())}
+function updateFinalUI(){
+  $('finalToggle').setAttribute('aria-checked',String(finalEnabled));
+  $('finalSettings').hidden=!finalEnabled;
+  $('finalDurationText').value=String(Math.round(finalSeconds()*10)/10).replace('.',',')+' с';
+  $('sheepCountText').value=$('sheepCount').value;
+  $('finalNote').textContent='Начало: '+fmtFine(finalStart())+'.'+(onsetTime()===null?' Без выбранного начала снега будет только финал.':'');
+  if(state==='ready'&&mode==='import')start.disabled=!canExport();
+}
 function setTriggerMode(m){triggerMode=m;previewEnabled=false;syncTimeline();refreshSnapUI()}
 function syncTimeline(){
   const time=mode==='import'?clamp(seekTimer?film.scrollLeft/pixelsPerSecond:imported.currentTime,0,captureLimit/1000):0,onset=onsetTime();
@@ -24,7 +37,7 @@ function syncTimeline(){
   $('sensitivity').disabled=state!=='ready'||triggerMode==='manual';
   $('playPreview').textContent=editorPlaying?'Ⅱ':'▶';$('playPreview').setAttribute('aria-label',editorPlaying?'Пауза':'Воспроизвести');
   $('nudgeBack').disabled=onset===null;$('nudgeNext').disabled=onset===null;
-  if(state==='ready'&&mode==='import'){start.disabled=onset===null;syncFilm(time,onset)}
+  if(state==='ready'&&mode==='import'){start.disabled=!canExport();syncFilm(time,onset)}
 }
 function fmtFine(sec){const hundredths=Math.max(0,Math.round(sec*100));return fmtTime(hundredths/100)+'.'+String(hundredths%100).padStart(2,'0')}
 function stopEditor(){editorPlaying=false;previewVideo.pause();previewVideo.muted=true}
@@ -34,11 +47,11 @@ function configureTimeline(){
   $('timeline').max=len;$('snowTime').max=Math.max(0,len-.05);$('snowTimeMax').textContent=fmtTime(Math.ceil(len));
   selectedSnowTime=0;triggerMode='auto';autoTime=null;editorPlaying=false;
   snapCandidates=[];audioPeaks=null;scanState='waiting';scanError='';
-  resetFilm();selectTab('moment');refreshSnapUI();syncTimeline();
+  resetFilm();sheepEngine.reset();selectTab('moment');refreshSnapUI();updateFinalUI();syncTimeline();
 }
 function selectTab(tab){
-  const moment=tab==='moment';$('momentPanel').hidden=!moment;$('effectPanel').hidden=moment;
-  for(const [id,on] of [['momentTab',moment],['effectTab',!moment]]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
+  $('momentPanel').hidden=tab!=='moment';$('effectPanel').hidden=tab!=='effect';$('finalPanel').hidden=tab!=='final';
+  for(const [id,on] of [['momentTab',tab==='moment'],['effectTab',tab==='effect'],['finalTab',tab==='final']]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
 }
 function refreshSnapUI(){
   const auto=triggerMode==='auto', options=SnapEngine.select(snapCandidates,Number($('sensitivity').value));
@@ -50,7 +63,7 @@ function refreshSnapUI(){
     button.textContent=fmtFine(c.time);button.classList.toggle('selected',autoTime===c.time);
     button.addEventListener('click',()=>{autoTime=c.time;stopEditor();seekEditor(c.time);refreshSnapUI();syncTimeline()});list.appendChild(button)
   }
-  if(state==='ready'&&mode==='import')start.disabled=onsetTime()===null;
+  if(state==='ready'&&mode==='import')start.disabled=!canExport();updateFinalUI();
 }
 function applyCandidates(reselect=true){
   const options=SnapEngine.select(snapCandidates,Number($('sensitivity').value));
@@ -75,6 +88,16 @@ function chooseManual(t,seek=true){
 }
 $('momentTab').addEventListener('click',()=>selectTab('moment'));
 $('effectTab').addEventListener('click',()=>selectTab('effect'));
+$('finalTab').addEventListener('click',()=>{selectTab('final');updateFinalUI()});
+$('finalToggle').addEventListener('click',()=>{
+  finalEnabled=!finalEnabled;sheepEngine.reset();updateFinalUI();syncTimeline();
+});
+$('finalDuration').addEventListener('input',()=>{sheepEngine.reset();updateFinalUI();syncTimeline()});
+$('sheepCount').addEventListener('input',updateFinalUI);
+$('previewFinal').addEventListener('click',()=>{
+  if(state!=='ready'||mode!=='import'||!finalEnabled)return;
+  stopEditor();sheepEngine.reset();seekEditor(finalStart());$('playPreview').click();
+});
 
 // A horizontally scrollable filmstrip, fixed playhead, sampled thumbnails at
 // the current zoom, and a waveform drawn directly from decoded audio peaks.
@@ -96,6 +119,7 @@ function syncFilm(t,onset){
   if(!filmTrack.style.width){fitFilm(t);return}
   if(!seekTimer&&!pinch){const x=t*pixelsPerSecond;if(Math.abs(film.scrollLeft-x)>1){expectedScroll=x;film.scrollLeft=x}}
   filmMarker.hidden=onset===null;if(onset!==null)filmMarker.style.left=(onset*pixelsPerSecond)+'px';
+  $('finalMarker').hidden=!finalEnabled;if(finalEnabled)$('finalMarker').style.left=(finalStart()*pixelsPerSecond)+'px';
   requestFramesSoon();
 }
 function drawWaveform(){
@@ -169,6 +193,11 @@ window.addEventListener('resize',()=>{if(state==='ready'&&mode==='import'){frame
 function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
 
 const snowEngine=new SnowEngine(SIZE);
+const sheepSprite=new Image();sheepSprite.src='sheep.webp';
+const sheepEngine=new SheepEngine(SIZE,sheepSprite);
+sheepSprite.addEventListener('load',()=>{updateFinalUI()});
+sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
+const emptyRearMask=document.createElement('canvas');emptyRearMask.width=emptyRearMask.height=8;
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
 let segmentedMaskReady=false, segmentBusy=false, segmenter=null, segmentLast=0, segmentFailed=false;
@@ -292,10 +321,14 @@ function draw(now){
   else if(previewEnabled)snowAge=(now-previewSnowStart)/1000;
   const foreground=Number(density.value)/100,rear=Number(background.value)/100;
   const hasMask=drawn&&segmentedMaskReady;
-  if(snowAge!==null&&snowAge>0){
-    if(hasMask)snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
-    snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
-  }
+  const finalU=drawn&&mode==='import'&&(state==='ready'||state==='recording')?finalProgress(sourceSec):0;
+  let sheepPatch=false;
+  if(finalU>0) sheepPatch=sheepEngine.backdrop(ctx,activeVideo,hasMask?segMask:null,mirror,sourceSec,finalU,drawCropped);
+  else if(sheepEngine.anchor||sheepEngine.patchOK)sheepEngine.reset();
+  if(snowAge!==null&&snowAge>0&&hasMask)
+    snowEngine.behind(ctx,finalU>.22&&sheepPatch?emptyRearMask:segMask,snowAge,rear,rampSeconds());
+  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,sheepPatch);
+  if(snowAge!==null&&snowAge>0)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();
@@ -316,6 +349,7 @@ function setState(next){
   canvas.hidden=done;result.hidden=!done;previewVideo.hidden=!(mode==='import'&&(ready||next==='loading'));timer.hidden=!rec;rim.classList.toggle('recording',rec);
   flip.hidden=mode!=='camera';flip.disabled=!ready;mic.disabled=rec||pending||done;
   density.disabled=done||pending||rec; background.disabled=done||pending||rec; ramp.disabled=done||pending||rec;
+  $('finalToggle').disabled=done||pending||rec;$('finalDuration').disabled=done||pending||rec;$('sheepCount').disabled=done||pending||rec;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';
   $('replace').disabled=rec||pending;
   $('newCapture').disabled=rec||pending;
@@ -327,7 +361,7 @@ function setState(next){
   $('manualSnow').hidden=!rec;$('manualSnow').disabled=effectStartTime!==null;
   $('sensitivity').disabled=rec||pending||triggerMode==='manual';
 
-  start.hidden=done||state==='idle'||state==='loading';start.disabled=pending||(ready&&mode==='import'&&onsetTime()===null);
+  start.hidden=done||state==='idle'||state==='loading';start.disabled=pending||(ready&&mode==='import'&&!canExport());
   start.classList.toggle('is-recording',rec);
   start.querySelector('span:last-child').textContent=rec?(mode==='import'?'Остановить обработку':'Остановить запись'):ready?(mode==='import'?'Обработать видео':'Записать кружочек'):state==='processing'?'Сохраняю видео…':'Обработать видео';
   $('actions').hidden=!done;
@@ -363,6 +397,7 @@ async function seekToStart(video){
   });
 }
 async function prepareRenderVideo(){
+  sheepEngine.reset();
   // A separate decoder is used for export only. The preview player is never
   // attached to a MediaElementAudioSourceNode, which would reroute its audio.
   imported=renderVideo;renderVideo.muted=true;
@@ -370,7 +405,7 @@ async function prepareRenderVideo(){
   await waitVideoReady(renderVideo);await seekToStart(renderVideo);
   segmentedMaskReady=false;lastMaskVideo=null;lastMaskTime=-1;
 }
-function returnToPreview(){renderVideo.pause();renderVideo.muted=true;imported=previewVideo;segmentedMaskReady=false;lastMaskVideo=null;lastMaskTime=-1}
+function returnToPreview(){sheepEngine.reset();renderVideo.pause();renderVideo.muted=true;imported=previewVideo;segmentedMaskReady=false;lastMaskVideo=null;lastMaskTime=-1}
 
 window.onNativeCaptureError=(error)=>message(error,error!=='Запись отменена.');
 function fmtTime(sec){sec=Math.max(0,Math.floor(sec));return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
@@ -430,7 +465,7 @@ async function addImportedAudio(stream){
 async function beginRecording(){
   if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Обработка видео на этом устройстве недоступна.',true);return}
   const exporting=mode==='import';
-  if(exporting&&onsetTime()===null){message('Выбери начало снега на шкале.',true);return}
+  if(exporting&&!canExport()){message('Выбери начало снега на шкале или включи финал.',true);return}
   stopEditor();setState('processing');message(exporting?'Подготавливаю обработку…':'Подготавливаю запись…');resetTrigger();
   let audioOK=true;
   try{
@@ -447,7 +482,7 @@ async function beginRecording(){
     recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();if(exporting)returnToPreview();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
     recorder.onstop=finishRecording;
     recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
-    message(exporting?'Метель начнётся на '+fmtFine(onsetTime()||0)+'.':triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
+    message(exporting?(onsetTime()===null?'Обработка финала…':'Метель начнётся на '+fmtFine(onsetTime())+'.'):triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
     if(!snapOK){$('snapInfo').textContent='Детектор звука недоступен.';message('Детектор щелчка недоступен. Включи метель кнопкой.',true)}
     if(exporting)await imported.play();
     stopDeadline=setTimeout(stopRecording,captureLimit+1500);

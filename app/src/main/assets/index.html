@@ -49,13 +49,14 @@
           <div class="zoom-tools"><button id="zoomMinus" class="secondary" aria-label="Уменьшить шкалу">−</button><output id="zoomText">1×</output><button id="zoomPlus" class="secondary" aria-label="Увеличить шкалу">+</button></div>
         </div>
         <div class="film-wrap"><div id="filmstrip" tabindex="0" aria-label="Видеошкала, прокручивай для выбора момента">
-          <div id="filmTrack"><div id="filmContent"><div id="filmFrames"></div><canvas id="waveform" width="600" height="36"></canvas><div id="filmMarker" hidden></div></div></div>
+          <div id="filmTrack"><div id="filmContent"><div id="filmFrames"></div><canvas id="waveform" width="600" height="36"></canvas><div id="filmMarker" hidden></div><div id="finalMarker" hidden></div></div></div>
         </div><div id="filmPlayhead"></div></div>
         <input id="timeline" class="access-range" type="range" min="0" max="60" step="0.01" value="0" aria-label="Время видео">
       </div>
       <div class="editor-tabs" id="editorTabs">
-        <button id="momentTab" class="tab selected" aria-pressed="true">Момент запуска</button>
+        <button id="momentTab" class="tab selected" aria-pressed="true">Момент</button>
         <button id="effectTab" class="tab" aria-pressed="false">Снег и метель</button>
+        <button id="finalTab" class="tab" aria-pressed="false">Финал</button>
       </div>
       <div class="editor-settings">
         <div id="momentPanel">
@@ -87,6 +88,21 @@
           <input id="ramp" type="range" min="1" max="30" step="0.5" value="4">
           <p class="focus-tip" id="focusTip" hidden>Снег позади человека. Исходный фон не меняется.</p>
         </div>
+        <div id="finalPanel" hidden>
+          <div class="final-heading">
+            <img class="sheep-icon" src="sheep.webp" alt="">
+            <div class="final-title"><strong>Овечки</strong><span>Превращение и гора игрушек</span></div>
+            <button id="finalToggle" type="button" class="final-switch" role="switch" aria-label="Финал с овечками" aria-checked="false"><span></span></button>
+          </div>
+          <div id="finalSettings" hidden>
+            <div class="setting"><label for="finalDuration">Длительность финала</label><output id="finalDurationText">4 с</output></div>
+            <input id="finalDuration" type="range" min="2" max="10" step=".5" value="4">
+            <div class="setting"><label for="sheepCount">Количество овечек</label><output id="sheepCountText">28</output></div>
+            <input id="sheepCount" type="range" min="8" max="42" step="1" value="28">
+            <button id="previewFinal" class="secondary" type="button">▶ Смотреть финал</button>
+            <p class="final-note" id="finalNote"></p>
+          </div>
+        </div>
       </div>
       <div class="editor-bottom">
       <div class="toggles">
@@ -111,6 +127,7 @@
   <script src="segmentation/selfie_segmentation.js"></script>
   <script src="snow-engine.js"></script>
   <script src="snap-engine.js"></script>
+  <script src="sheep-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
