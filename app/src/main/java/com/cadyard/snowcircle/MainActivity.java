@@ -31,7 +31,8 @@ public final class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pendingPermission;
     private ValueCallback<Uri[]> chooser;
-    private static final int WEB_PERMISSIONS=11, FILE_PICKER=12;
+    private static final int WEB_PERMISSIONS=11, FILE_PICKER=12, NATIVE_PERMISSIONS=13, NATIVE_CAPTURE=14;
+    private volatile boolean nativeCaptureRequested=false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -80,6 +81,9 @@ public final class MainActivity extends Activity {
             @Override public void onPermissionRequestCanceled(PermissionRequest r){runOnUiThread(()->{if(pendingPermission==r)pendingPermission=null;});}
             @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> callback,FileChooserParams params){
                 if(chooser!=null)chooser.onReceiveValue(null);chooser=callback;
+                if(nativeCaptureRequested||params.isCaptureEnabled()){
+                    nativeCaptureRequested=false;openNativeCapture();return true;
+                }
                 Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);
                 try{startActivityForResult(i,FILE_PICKER);return true;}catch(Exception e){chooser.onReceiveValue(null);chooser=null;return false;}
             }
@@ -102,9 +106,32 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] results){
         super.onRequestPermissionsResult(code,p,results);if(code==WEB_PERMISSIONS)grantPending();
+        else if(code==NATIVE_PERMISSIONS)launchNativeCapture();
+    }
+    private void openNativeCapture(){
+        ArrayList<String> missing=new ArrayList<>();
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)missing.add(Manifest.permission.CAMERA);
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)missing.add(Manifest.permission.RECORD_AUDIO);
+        if(missing.isEmpty())launchNativeCapture();
+        else requestPermissions(missing.toArray(new String[0]),NATIVE_PERMISSIONS);
+    }
+    private void launchNativeCapture(){
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){captureFailed("Разреши доступ к камере в настройках Android.");return;}
+        try{startActivityForResult(new Intent(this,CaptureActivity.class),NATIVE_CAPTURE);}
+        catch(Exception e){captureFailed("Не удалось открыть камеру Android.");}
+    }
+    private void captureFailed(String error){
+        if(chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(null);}
+        if(web!=null)web.evaluateJavascript("window.onNativeCaptureError("+org.json.JSONObject.quote(error)+")",null);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==NATIVE_CAPTURE){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&chooser!=null){
+                ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(new Uri[]{data.getData()});
+            }else captureFailed(data!=null&&data.hasExtra("error")?data.getStringExtra("error"):"Запись отменена.");
+            return;
+        }
         if(request==FILE_PICKER&&chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(result==RESULT_OK&&data!=null&&data.getData()!=null?new Uri[]{data.getData()}:null);}
     }
     private static String mime(String p){
@@ -116,6 +143,7 @@ public final class MainActivity extends Activity {
         private Uri uri;
         private OutputStream out;
         private String mime;
+        @JavascriptInterface public void armNativeCapture(){nativeCaptureRequested=true;}
         @JavascriptInterface public synchronized String beginExport(String name,String mimeType){
             try {
                 abortExport();

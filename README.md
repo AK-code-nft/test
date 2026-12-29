@@ -1,11 +1,11 @@
 # SnowCircle — Android
 
-Standalone Android app for recording a 20-second circular video, triggering a winter
+Standalone Android app for recording a 60-second circular video, triggering a winter
 effect after an audible finger snap, and saving/sharing the processed video through
 Android's share sheet. It sends a normal video attachment to Viber, not a native
 Viber video note.
 
-- Camera and microphone permissions are requested when the live camera is opened.
+- CameraX records MP4 through a native Android capture screen (front camera by default). Permissions are requested when it opens. The winter effect is applied after capture.
 - Gallery videos can be processed locally as well.
 - Snow and background strength are independent, with a manual trigger as a fallback.
 - The person mask uses an on-device bundled MediaPipe Selfie Segmentation model
@@ -28,5 +28,5 @@ Run the model bundling step in the workflow, followed by `gradle assembleDebug`.
 ## Verification
 
 JavaScript syntax and a mocked media/recording workflow have been checked.
-The Android APK still needs a successful CI build, installation and camera, microphone,
+The Android APK still needs installation and camera, microphone,
 codec, segmentation and snap tests on actual Android hardware.

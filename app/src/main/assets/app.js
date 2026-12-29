@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:false}), source=$('source'), imported=$('importSource'), result=$('result'), rim=$('rim');
 const start=$('start'), flip=$('flip'), mic=$('mic'), density=$('density'), background=$('background'), timer=$('timer'), status=$('status');
-const SIZE=720, MAX_MS=20000, BGSIZE=360;
+const SIZE=720, MAX_MS=60000, BGSIZE=360;
 let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, recorder=null, recordingStream=null, chunks=[], file=null, fileURL=null, importURL=null, importDuration=0, captureLimit=MAX_MS, startedAt=0, stopDeadline=null, animation=0, lastFrame=performance.now();
 let audioContext=null, importAudioNode=null, importAudioDestination=null, focus={x:360,y:365}, requestedVideo=0;
 const bgCanvas=document.createElement('canvas');bgCanvas.width=bgCanvas.height=BGSIZE;
@@ -200,7 +200,7 @@ function draw(now){
   ctx.globalAlpha=1;ctx.restore();
   if(state==='recording'){
     const elapsed=mode==='import'?Math.min(captureLimit,imported.currentTime*1000):Math.min(captureLimit,performance.now()-startedAt);
-    $('seconds').textContent='00:'+String(Math.floor(elapsed/1000)).padStart(2,'0');
+    $('seconds').textContent=fmtTime(elapsed/1000);
     if(elapsed>=captureLimit-.5 || (mode==='import'&&imported.ended))stopRecording();
   }
   animation=requestAnimationFrame(draw);
@@ -215,6 +215,7 @@ function setState(next){
   density.disabled=done||pending; background.disabled=done||pending;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||state==='idle'||state==='loading';
   $('replace').disabled=rec||pending;
+  $('newCapture').disabled=rec||pending;
   $('focusTip').hidden=!ready;
   $('previewSnow').hidden=!ready;$('previewSnow').textContent=previewEnabled?'Остановить предпросмотр':'❄ Предпросмотр снега';
   $('manualSnow').hidden=!rec||triggerAt!==null;
@@ -234,7 +235,13 @@ function unloadImport(){
   imported.pause();imported.removeAttribute('src');imported.load();releaseImportAudio();
   if(importURL)URL.revokeObjectURL(importURL);importURL=null;importDuration=0;
 }
+window.onNativeCaptureError=(error)=>message(error,error!=='Запись отменена.');
+function fmtTime(sec){sec=Math.max(0,Math.floor(sec));return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
 async function openCamera(){
+  if(window.AndroidSnow?.armNativeCapture){
+    try{window.AndroidSnow.armNativeCapture();$('captureFile').click();message('Открываю камеру Android…');return}
+    catch(e){message('Не удалось открыть камеру Android.',true);return}
+  }
   const req=++requestedVideo;mode='camera';segmentedMaskReady=false;previewEnabled=false;triggerAt=null;setState('loading');stopCamera();unloadImport();initSegmentation();
   if(!navigator.mediaDevices?.getUserMedia){mode=null;setState('idle');message('Живая камера недоступна. Нажми «Снять видео» или выбери ролик из галереи.',true);return}
   try{
@@ -242,7 +249,7 @@ async function openCamera(){
     if(req!==requestedVideo){stopCamera();return}
     source.srcObject=cameraStream;await source.play();
     if(source.videoWidth===0)await new Promise(r=>source.addEventListener('loadedmetadata',r,{once:true}));
-    setState('ready');message('Готово к записи. Максимум 20 секунд.');
+    setState('ready');message('Готово к записи. Максимум 60 секунд.');
     if(cameraStream.getAudioTracks().length===0&&micEnabled)message('Микрофон недоступен. Запись будет без звука.',true);
   }catch(e){if(req!==requestedVideo)return;stopCamera();mode=null;setState('idle');message('Встроенное окно не разрешило доступ к камере. Используй «Снять видео» или «Выбрать видео из галереи».',true)}
 }
@@ -261,10 +268,10 @@ async function loadImport(selected){
     });
     if(req!==requestedVideo)return;
     imported.pause();imported.currentTime=0;
-    importDuration=Number.isFinite(imported.duration)?imported.duration:20;
+    importDuration=Number.isFinite(imported.duration)?imported.duration:60;
     captureLimit=Math.min(MAX_MS,importDuration*1000);
     focus={x:360,y:365};setState('ready');
-    message(importDuration>20?'Обработаются первые 20 секунд. Настрой фон и нажми «Обработать видео».':'Видео открыто. Настрой метель и нажми «Обработать видео».');
+    message(importDuration>60?'Обработаются первые 60 секунд. Настрой фон и нажми «Обработать видео».':'Видео открыто. Настрой метель и нажми «Обработать видео».');
   }catch(e){if(req!==requestedVideo)return;unloadImport();mode=null;setState('idle');message('Не удалось открыть этот видеофайл. Попробуй короткое MP4 из галереи.',true)}
 }
 function chooseRecorder(stream){
@@ -291,7 +298,7 @@ async function addImportedAudio(stream){
   }catch(e){imported.muted=true;return false}
 }
 async function beginRecording(){
-  if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Запись через браузер недоступна. Попробуй открыть страницу в Chrome.',true);return}
+  if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Обработка видео на этом устройстве недоступна.',true);return}
   const exporting=mode==='import';
   setState('processing');message(exporting?'Подготавливаю обработку…':'Подготавливаю запись…');resetTrigger();
   let audioOK=true;
@@ -307,7 +314,7 @@ async function beginRecording(){
     recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
     recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
     recorder.onstop=finishRecording;
-    recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ 00:'+String(Math.ceil(captureLimit/1000)).padStart(2,'0');setState('recording');
+    recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
     message(exporting?'Обработка идёт — ждём щелчка на видео.':'Идёт запись — щёлкни пальцами.',!audioOK);
     if(!snapOK)$('snapInfo').textContent='Детектор звука недоступен. Нажми кнопку снега вручную.';
     if(exporting)await imported.play();
@@ -315,7 +322,7 @@ async function beginRecording(){
   }catch(e){
     imported.pause();releaseSnap();releaseImportAudio();
     if(recorder&&recorder.state!=='inactive'){recorder.onstop=null;recorder.stop()}
-    if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());setState('ready');message('Не удалось начать обработку. Открой в Chrome и попробуй снова.',true)
+    if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());setState('ready');message('Не удалось начать обработку видео. Попробуй другое MP4.',true)
   }
 }
 function stopRecording(){if(state!=='recording')return;clearTimeout(stopDeadline);if(mode==='import')imported.pause();setState('processing');message('Сохраняю видео…');if(recorder&&recorder.state!=='inactive')recorder.stop()}
@@ -332,6 +339,8 @@ function finishRecording(){
 }
 $('choose').addEventListener('click',()=>$('videoFile').click());
 $('replace').addEventListener('click',()=>$('videoFile').click());
+$('newCapture').addEventListener('click',openCamera);
+$('newCaptureDone').addEventListener('click',openCamera);
 $('capture').addEventListener('click',openCamera);
 $('previewSnow').addEventListener('click',()=>{if(state!=='ready')return;previewEnabled=!previewEnabled;$('previewSnow').textContent=previewEnabled?'Остановить предпросмотр':'❄ Предпросмотр снега';});
 $('manualSnow').addEventListener('click',()=>activateSnow(true));
