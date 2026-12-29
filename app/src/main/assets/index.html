@@ -55,8 +55,9 @@
       </div>
       <div class="editor-tabs" id="editorTabs">
         <button id="momentTab" class="tab selected" aria-pressed="true">Момент</button>
-        <button id="effectTab" class="tab" aria-pressed="false">Снег и метель</button>
+        <button id="effectTab" class="tab" aria-pressed="false">Снег</button>
         <button id="finalTab" class="tab" aria-pressed="false">Финал</button>
+        <button id="soundTab" class="tab" aria-pressed="false">Звук</button>
       </div>
       <div class="editor-settings">
         <div id="momentPanel">
@@ -103,12 +104,19 @@
             <p class="final-note" id="finalNote"></p>
           </div>
         </div>
+        <div id="soundPanel" hidden>
+          <div class="setting"><label for="windVolume">Ветер и метель</label><output id="windVolumeText">55%</output></div>
+          <input id="windVolume" type="range" min="0" max="100" step="1" value="55">
+          <div class="setting"><label for="sheepVolume">Блеяние овечек</label><output id="sheepVolumeText">80%</output></div>
+          <input id="sheepVolume" type="range" min="0" max="100" step="1" value="80">
+          <p class="final-note">0% — без эффекта. Оригинальный звук включается отдельно нижней кнопкой.</p>
+        </div>
       </div>
       <div class="editor-bottom">
       <div class="toggles">
         <button id="flip" class="secondary" disabled aria-label="Переключить камеру">↻ Камера</button>
         <button id="replace" class="secondary">Галерея</button><button id="newCapture" class="secondary">Новая съёмка</button>
-        <button id="mic" class="secondary" aria-pressed="true"><span>Звук вкл.</span></button>
+        <button id="mic" class="secondary" aria-pressed="true"><span>Оригинал вкл.</span></button>
       </div>
       <button id="start" class="primary" hidden><span class="record-icon"></span><span>Обработать видео</span></button>
       </div>
@@ -128,6 +136,7 @@
   <script src="snow-engine.js"></script>
   <script src="snap-engine.js"></script>
   <script src="sheep-engine.js"></script>
+  <script src="sound-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

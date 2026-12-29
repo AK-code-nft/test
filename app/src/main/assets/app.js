@@ -5,8 +5,8 @@ let imported=previewVideo;
 const start=$('start'), flip=$('flip'), mic=$('mic'), density=$('density'), background=$('background'), ramp=$('ramp'), timer=$('timer'), status=$('status');
 const SIZE=720, MAX_MS=60000, BGSIZE=360;
 let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, recorder=null, recordingStream=null, chunks=[], file=null, fileURL=null, importURL=null, importDuration=0, captureLimit=MAX_MS, startedAt=0, stopDeadline=null, animation=0, lastFrame=performance.now();
-let audioContext=null, importAudioNode=null, importAudioDestination=null, requestedVideo=0;
-let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, exportOnset=null;
+let audioContext=null, importAudioNode=null, importAudioDestination=null, importAudioInput=null, importAudioLimiter=null, requestedVideo=0;
+let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, exportOnset=null, editorStartToken=0, editorStarting=false;
 let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
 let finalEnabled=false;
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
@@ -40,7 +40,7 @@ function syncTimeline(){
   if(state==='ready'&&mode==='import'){start.disabled=!canExport();syncFilm(time,onset)}
 }
 function fmtFine(sec){const hundredths=Math.max(0,Math.round(sec*100));return fmtTime(hundredths/100)+'.'+String(hundredths%100).padStart(2,'0')}
-function stopEditor(){editorPlaying=false;previewVideo.pause();previewVideo.muted=true}
+function stopEditor(){editorStartToken++;editorStarting=false;editorPlaying=false;previewVideo.pause();previewVideo.muted=true;soundEngine.stop()}
 function seekEditor(t,fromFilm=false){if(state!=='ready'||mode!=='import')return;imported.currentTime=clamp(t,0,captureLimit/1000);segmentedMaskReady=false;if(!fromFilm)syncTimeline()}
 function configureTimeline(){
   const len=captureLimit/1000;
@@ -50,8 +50,8 @@ function configureTimeline(){
   resetFilm();sheepEngine.reset();selectTab('moment');refreshSnapUI();updateFinalUI();syncTimeline();
 }
 function selectTab(tab){
-  $('momentPanel').hidden=tab!=='moment';$('effectPanel').hidden=tab!=='effect';$('finalPanel').hidden=tab!=='final';
-  for(const [id,on] of [['momentTab',tab==='moment'],['effectTab',tab==='effect'],['finalTab',tab==='final']]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
+  $('momentPanel').hidden=tab!=='moment';$('effectPanel').hidden=tab!=='effect';$('finalPanel').hidden=tab!=='final';$('soundPanel').hidden=tab!=='sound';
+  for(const [id,on] of [['momentTab',tab==='moment'],['effectTab',tab==='effect'],['finalTab',tab==='final'],['soundTab',tab==='sound']]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
 }
 function refreshSnapUI(){
   const auto=triggerMode==='auto', options=SnapEngine.select(snapCandidates,Number($('sensitivity').value));
@@ -89,6 +89,8 @@ function chooseManual(t,seek=true){
 $('momentTab').addEventListener('click',()=>selectTab('moment'));
 $('effectTab').addEventListener('click',()=>selectTab('effect'));
 $('finalTab').addEventListener('click',()=>{selectTab('final');updateFinalUI()});
+$('soundTab').addEventListener('click',()=>selectTab('sound'));
+for(const id of ['windVolume','sheepVolume'])$(id).addEventListener('input',()=>{$(id+'Text').value=$(id).value+'%'});
 $('finalToggle').addEventListener('click',()=>{
   finalEnabled=!finalEnabled;sheepEngine.reset();updateFinalUI();syncTimeline();
 });
@@ -195,6 +197,22 @@ function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'С
 const snowEngine=new SnowEngine(SIZE);
 const sheepSprite=new Image();sheepSprite.src='sheep.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
+const soundEngine=new SoundEngine();
+function getAudioContext(){
+  if(!audioContext){const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)throw Error('Audio unavailable');audioContext=new Ctx({latencyHint:'interactive'})}
+  return audioContext
+}
+function effectConfig(){
+  const count=Number($('sheepCount').value)||28;
+  return {snowOnset:(state==='recording'||state==='processing')?(effectStartTime??exportOnset):onsetTime(),
+    windVolume:Number($('windVolume').value)/100,sheepVolume:Number($('sheepVolume').value)/100,
+    front:Number(density.value)/100,rear:Number(background.value)/100,ramp:rampSeconds(),
+    finalOn:finalEnabled,finalStart:finalStart(),finalDuration:finalSeconds(),layout:finalEnabled?sheepEngine.layout(count):[]}
+}
+function wantsEffects(){const c=effectConfig();return (c.windVolume>0&&(c.snowOnset!==null||c.finalOn))||(c.sheepVolume>0&&c.finalOn)}
+async function preparePreviewEffects(){
+  try{const c=getAudioContext();await c.resume();return await soundEngine.load(c)?c:null}catch{return null}
+}
 sheepSprite.addEventListener('load',()=>{updateFinalUI()});
 sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
 // Everything runs inside the local app: no microphone samples or frames leave the device.
@@ -329,6 +347,7 @@ function draw(now){
   if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds());
   if(snowAge!==null&&snowAge>0&&!finalCovered)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
+  if(drawn&&mode==='import'&&soundEngine.active&&((state==='recording'&&!imported.paused)||(state==='ready'&&editorPlaying)))soundEngine.update(sourceSec,effectConfig());
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();
     syncTimeline();updateMaskTip();
@@ -349,6 +368,7 @@ function setState(next){
   flip.hidden=mode!=='camera';flip.disabled=!ready;mic.disabled=rec||pending||done;
   density.disabled=done||pending||rec; background.disabled=done||pending||rec; ramp.disabled=done||pending||rec;
   $('finalToggle').disabled=done||pending||rec;$('finalDuration').disabled=done||pending||rec;$('sheepCount').disabled=done||pending||rec;
+  $('windVolume').disabled=done||pending||rec;$('sheepVolume').disabled=done||pending||rec;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';
   $('replace').disabled=rec||pending;
   $('newCapture').disabled=rec||pending;
@@ -367,7 +387,10 @@ function setState(next){
 }
 function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}source.srcObject=null}
 function releaseImportAudio(){
-  if(importAudioNode&&importAudioDestination){try{importAudioNode.disconnect(importAudioDestination)}catch{}}
+  soundEngine.stop();
+  if(importAudioNode&&importAudioInput){try{importAudioNode.disconnect(importAudioInput)}catch{}}
+  for(const node of [importAudioInput,importAudioLimiter])try{node?.disconnect()}catch{}
+  importAudioInput=importAudioLimiter=null;
   if(importAudioDestination){importAudioDestination.stream.getTracks().forEach(t=>t.stop());importAudioDestination=null}
 }
 function unloadImport(){
@@ -448,18 +471,22 @@ function chooseRecorder(stream){
   return new MediaRecorder(stream,{videoBitsPerSecond:3200000});
 }
 async function addImportedAudio(stream){
-  if(!micEnabled)return true;
+  const fx=wantsEffects();
+  if(!micEnabled&&!fx){imported.muted=true;return true}
   try{
-    const Ctx=window.AudioContext||window.webkitAudioContext;
-    if(!Ctx)throw new Error('unsupported');
-    if(!audioContext){audioContext=new Ctx({latencyHint:'interactive'});importAudioNode=audioContext.createMediaElementSource(renderVideo)}
-    await audioContext.resume();
-    releaseImportAudio();
-    importAudioDestination=audioContext.createMediaStreamDestination();importAudioNode.connect(importAudioDestination);
-    imported.muted=false;
-    importAudioDestination.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
-    return true;
-  }catch(e){imported.muted=true;return false}
+    const c=getAudioContext();await c.resume();releaseImportAudio();
+    importAudioDestination=c.createMediaStreamDestination();importAudioInput=c.createGain();importAudioInput.gain.value=1;
+    importAudioLimiter=c.createDynamicsCompressor();importAudioLimiter.threshold.value=-4;importAudioLimiter.knee.value=5;importAudioLimiter.ratio.value=12;importAudioLimiter.attack.value=.003;importAudioLimiter.release.value=.12;
+    importAudioInput.connect(importAudioLimiter);importAudioLimiter.connect(importAudioDestination);
+    if(micEnabled){
+      if(!importAudioNode)importAudioNode=c.createMediaElementSource(renderVideo);
+      importAudioNode.connect(importAudioInput);imported.muted=false
+    }else imported.muted=true;
+    let ok=true;
+    if(fx){ok=await soundEngine.load(c);if(ok)ok=soundEngine.start(c,importAudioInput)}
+    if(!micEnabled&&!ok){releaseImportAudio();return false}
+    importAudioDestination.stream.getAudioTracks().forEach(t=>stream.addTrack(t));return ok
+  }catch(e){imported.muted=true;releaseImportAudio();return false}
 }
 async function beginRecording(){
   if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Обработка видео на этом устройстве недоступна.',true);return}
@@ -483,6 +510,7 @@ async function beginRecording(){
     recorder.onstop=finishRecording;
     recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
     message(exporting?(exportOnset===null?'Обработка финала…':'Метель начнётся на '+fmtFine(exportOnset)+'.'):triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
+    if(!audioOK)message('Не удалось подключить часть звука. Проверь готовое видео.',true);
     if(!snapOK){$('snapInfo').textContent='Детектор звука недоступен.';message('Детектор щелчка недоступен. Включи метель кнопкой.',true)}
     if(exporting)await imported.play();
     stopDeadline=setTimeout(stopRecording,captureLimit+1500);
@@ -492,7 +520,7 @@ async function beginRecording(){
     if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());if(exporting)returnToPreview();setState('ready');message('Не удалось начать обработку видео. Попробуй другое MP4.',true)
   }
 }
-function stopRecording(){if(state!=='recording')return;clearTimeout(stopDeadline);if(mode==='import')imported.pause();setState('processing');message('Сохраняю видео…');if(recorder&&recorder.state!=='inactive')recorder.stop()}
+function stopRecording(){if(state!=='recording')return;soundEngine.stop();clearTimeout(stopDeadline);if(mode==='import')imported.pause();setState('processing');message('Сохраняю видео…');if(recorder&&recorder.state!=='inactive')recorder.stop()}
 function finishRecording(){
   if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());
   recordingStream=null;releaseSnap();releaseImportAudio();
@@ -522,11 +550,18 @@ $('nudgeBack').addEventListener('click',()=>chooseManual((onsetTime()??imported.
 $('nudgeNext').addEventListener('click',()=>chooseManual((onsetTime()??imported.currentTime)+.1));
 $('playPreview').addEventListener('click',async()=>{
   if(state!=='ready'||mode!=='import')return;
-  if(editorPlaying){stopEditor()}
+  if(editorPlaying||editorStarting){stopEditor()}
   else {
     if(imported.currentTime>=captureLimit/1000-.05)imported.currentTime=0;
     try{
-      previewVideo.muted=!micEnabled;await previewVideo.play();editorPlaying=true;
+      const wanted=wantsEffects(),token=++editorStartToken;editorStarting=true;
+      const fxContext=await preparePreviewEffects();
+      if(token!==editorStartToken||state!=='ready'||mode!=='import')return;
+      const fxOK=fxContext?soundEngine.start(fxContext,fxContext.destination):false;
+      previewVideo.muted=!micEnabled;await previewVideo.play();
+      if(token!==editorStartToken||state!=='ready'||mode!=='import')return;
+      editorStarting=false;editorPlaying=true;
+      if(wanted&&!fxOK)message('Звуки эффектов недоступны на этом устройстве.',true);
     }catch(e){stopEditor();message('Не удалось воспроизвести видео.',true)}
   }
   syncTimeline();
@@ -536,7 +571,7 @@ $('live').addEventListener('click',openCamera);
 for(const id of ['videoFile','captureFile'])$(id).addEventListener('change',e=>{const f=e.target.files?.[0];e.target.value='';if(f)loadImport(f)});
 start.addEventListener('click',()=>{if(state==='ready')beginRecording();else if(state==='recording')stopRecording()});
 flip.addEventListener('click',()=>{if(state!=='ready'||mode!=='camera')return;facing=facing==='user'?'environment':'user';openCamera()});
-mic.addEventListener('click',()=>{if(state!=='idle'&&state!=='ready')return;micEnabled=!micEnabled;mic.setAttribute('aria-pressed',String(micEnabled));mic.querySelector('span').textContent=micEnabled?'Звук вкл.':'Звук выкл.';if(state==='ready'&&mode==='import'&&editorPlaying)previewVideo.muted=!micEnabled;if(state==='ready'&&mode==='camera')openCamera()});
+mic.addEventListener('click',()=>{if(state!=='idle'&&state!=='ready')return;micEnabled=!micEnabled;mic.setAttribute('aria-pressed',String(micEnabled));mic.querySelector('span').textContent=micEnabled?'Оригинал вкл.':'Оригинал выкл.';if(state==='ready'&&mode==='import'&&editorPlaying)previewVideo.muted=!micEnabled;if(state==='ready'&&mode==='camera')openCamera()});
 density.addEventListener('input',()=>{$('densityText').value=density.value+'%'});
 background.addEventListener('input',()=>{$('backgroundText').value=background.value+'%'});
 ramp.addEventListener('input',()=>{$('rampText').value=String(rampSeconds()).replace('.',',')+' с'});
@@ -567,5 +602,5 @@ $('retake').addEventListener('click',()=>{
   else{mode=null;setState('idle');message('Выбери видео или включи камеру.')}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='recording')stopRecording()});
-window.addEventListener('pagehide',()=>{if(state==='recording')stopRecording();stopCamera();unloadImport();if(audioContext)audioContext.close().catch(()=>{});cancelAnimationFrame(animation)});
+window.addEventListener('pagehide',()=>{if(state==='recording')stopRecording();stopCamera();unloadImport();soundEngine.stop();if(audioContext)audioContext.close().catch(()=>{});cancelAnimationFrame(animation)});
 setState('idle');initSegmentation();animation=requestAnimationFrame(draw);
