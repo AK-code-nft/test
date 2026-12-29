@@ -197,7 +197,6 @@ const sheepSprite=new Image();sheepSprite.src='sheep.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
 sheepSprite.addEventListener('load',()=>{updateFinalUI()});
 sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
-const emptyRearMask=document.createElement('canvas');emptyRearMask.width=emptyRearMask.height=8;
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
 let segmentedMaskReady=false, segmentBusy=false, segmenter=null, segmentLast=0, segmentFailed=false;
@@ -307,7 +306,8 @@ function draw(now){
   ctx.save();ctx.beginPath();ctx.arc(SIZE/2,SIZE/2,SIZE/2,0,Math.PI*2);ctx.clip();
   const drawn=directPreview?true:drawCropped(ctx,activeVideo,SIZE,mirror);
   if(!drawn){const g=ctx.createRadialGradient(320,270,5,320,270,530);g.addColorStop(0,'#2d4d70');g.addColorStop(1,'#101522');ctx.fillStyle=g;ctx.fillRect(0,0,SIZE,SIZE)}
-  if(drawn)updateSegmentation(activeVideo,mirror,now);
+  const finalCovered=drawn&&mode==='import'&&finalEnabled&&sheepEngine.ready()&&(state==='ready'||state==='recording')&&sheepEngine.coverage(finalProgress(imported.currentTime),finalSeconds());
+  if(drawn&&!finalCovered)updateSegmentation(activeVideo,mirror,now);
   const planned=mode==='import'?(state==='recording'?exportOnset:onsetTime()):triggerMode==='manual'?selectedSnowTime:null;
   if(state==='recording'&&planned!==null&&effectStartTime===null&&elapsedSeconds()>=planned){
     effectStartTime=planned;triggerAt=now;$('manualSnow').disabled=true;$('manualSnow').textContent='❄ Метель включена · '+fmtFine(effectStartTime);
@@ -322,13 +322,12 @@ function draw(now){
   const foreground=Number(density.value)/100,rear=Number(background.value)/100;
   const hasMask=drawn&&segmentedMaskReady;
   const finalU=drawn&&mode==='import'&&(state==='ready'||state==='recording')?finalProgress(sourceSec):0;
-  let sheepPatch=false;
-  if(finalU>0) sheepPatch=sheepEngine.backdrop(ctx,activeVideo,hasMask?segMask:null,mirror,sourceSec,finalU,drawCropped);
-  else if(sheepEngine.anchor||sheepEngine.patchOK)sheepEngine.reset();
-  if(snowAge!==null&&snowAge>0&&hasMask)
-    snowEngine.behind(ctx,finalU>.22&&sheepPatch?emptyRearMask:segMask,snowAge,rear,rampSeconds());
-  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,sheepPatch);
-  if(snowAge!==null&&snowAge>0)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
+  // The finale intentionally wipes the circle with an opaque whiteout.
+  // Leave the original snowfall/segmentation untouched before the finale.
+  if(snowAge!==null&&snowAge>0&&hasMask&&!finalCovered)
+    snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
+  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds());
+  if(snowAge!==null&&snowAge>0&&!finalCovered)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
   if(state==='ready'&&mode==='import'){
     if(imported.currentTime>=captureLimit/1000&&editorPlaying)stopEditor();

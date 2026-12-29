@@ -10,7 +10,7 @@ Android's generic share sheet. It creates a standard video attachment.
 - The person mask uses an on-device bundled MediaPipe Selfie Segmentation model
   (Apache-2.0); if that model is unavailable, the effect falls back to unmasked snowfall without a portrait halo.
 - The editor decodes the original audio track offline through Android MediaCodec, collecting 5 ms transient energy, crest, high-frequency, rise and decay features. Candidate times and a waveform appear before export; selected onset is reused for preview and export. The heuristic may react to other sharp sounds. Native MediaMetadataRetriever supplies zoomable timeline thumbnails, independent of the playback decoder. The compact editor keeps preview and export controls in view.
-- Optional plush sheep finale: configurable final 2–10 seconds, a localized snow burst obscures the transformation, the original person mask is locally covered with an approximate neighboring-background patch, and 8–42 textured plush toy sprites fall, rebound and pile up. The surrounding original frame is preserved; unseen background is only approximated. Preview and export share the same timeline.
+- Optional sheep finale: a short opaque, turbulent snow wipe conceals the source scene completely only at the finale, then one large and 8–42 smaller plush toy sprites tumble, bounce twice and collect into a snowy mound. No subject inpainting or translucent face dissolve; preview and export use the same video clock. Original scene remains intact before the ending.
 - The APK has no Internet permission; video and audio stay on the device.
 - MediaRecorder chooses MP4 if the Android WebView supports it, otherwise WebM.
 
