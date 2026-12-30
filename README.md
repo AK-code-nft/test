@@ -70,5 +70,5 @@ codec, segmentation and snap tests on actual Android hardware.
 - Give the single chain-accessory plush sheep a black leather Santa hat with white plush trim, pom-pom, studs and ring. Preserve the slightly extended foreground pass from 2.12.
 
 ### 2.14
-- The black-hatted special guest is now an Easter egg, not a foreground overlay: drops into middle depth, briefly bounces, rolls, then runs beyond the side of the shot, naturally occluded by nearer sheep.
+- The black-hatted special guest is now an Easter egg, not a foreground overlay: briefly crosses the front row while airborne, drops into middle depth, bounces, rolls, then runs beyond the side of the shot, naturally occluded by nearer sheep.
 - One slightly larger guest, never larger than the lead. Same deterministic trajectory drives the arrival sound and renders identically during seeks and export.

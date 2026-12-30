@@ -11,7 +11,7 @@ for(const c of [8,28,42])for(const s of [1.4,2.1,3.65,5.65,8.65])for(let n=0;n<1
 for(let n=0;n<50;n++){
  const e=Object.create(Sheep.prototype);e.layouts=new Map();e.costumeSeed=n/50;
  const sim=e.choreography(28,7),i=e.costumeIndex(28,7);
- let visible=0,actions=new Set();for(let t=0;t<=1;t+=.005){const z=sim.at(sim.items[i],t);if(z){assert.ok(z.ground<.835,'guest stays behind hero depth');actions.add(z.action);if(z.x>.12&&z.x<.88&&z.y>0)visible+=.005*sim.seconds}}
+ let visible=0,actions=new Set();for(let t=0;t<=1;t+=.005){const z=sim.at(sim.items[i],t);if(z){assert.ok(z.action==='fall'||z.ground<.835,'guest returns behind hero depth after its fall');actions.add(z.action);if(z.x>.12&&z.x<.88&&z.y>0)visible+=.005*sim.seconds}}
  assert.ok(visible>.6&&visible<2.8,'guest is briefly visible, not permanent');
  assert.ok(actions.has('fall')&&actions.has('land')&&actions.has('roll')&&actions.has('run'));
  assert.equal(sim.at(sim.items[i],1),null);

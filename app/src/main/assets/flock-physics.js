@@ -86,6 +86,10 @@
         if(t<F){
           const q=clamp(t/F);x=p.dropX-drift*(1-q);altitude=p.fallHeight*(1-q*q);
           action='fall';phase=mod(t*1.6+p.phase,1);angle=p.tilt*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
+          // During the brief airborne entrance only, the guest crosses the
+          // front row. It then settles back into the middle depth before
+          // contacting the snow, so the surprise is legible but not dominant.
+          if(p.guest)ground+=.13*(1-smooth(.70,1,q));
         }else if(t<F+L){
           const q=clamp((t-F)/L);x=p.dropX+dir*.025*q;altitude=p.bounce*Math.sin(Math.PI*q);
           action='land';phase=q;landed=true;powder=(1-q)*.8;
