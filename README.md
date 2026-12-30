@@ -35,3 +35,8 @@ codec, segmentation and snap tests on actual Android hardware.
 - Festive finale: all regular lambs have red Santa hats. One random guest in a black leather party costume with shiny decorative chain accessories runs through the scene; its selection remains stable during preview, timeline scrubbing and export of the same clip.
 
 - v2.6: precomputed, anatomy-aligned intermediate pose frames and simulation-clock interpolation. Stable pivot, slower stride cycle, eased transitions between takeoff, landing and running; no per-frame morphing work on Android.
+
+- v2.7: original chubby, stylized 3D sheep rig with articulated legs, floppy ears, soft Santa hats and decorative guest costume. True rendered animation loops for running, airborne jumps, falls, crouches, rolls, flops and sitting. Scene uses slower, varied trajectories; many sheep drop out of the sky and land, roll or remain sprawled on the snowy meadow.
+  The original procedural rig can be regenerated with Blender 4.3:
+  `SC_RENDER_DIR=/tmp/snowcircle-rig blender -b -t 6 --python tools/render_sheep.py`,
+  then `SC_RENDER_DIR=/tmp/snowcircle-rig python tools/pack_sheep.py` (Pillow and NumPy).
