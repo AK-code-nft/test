@@ -1,5 +1,6 @@
 import bpy, math, random, os, sys, time
 from mathutils import Vector
+from mathutils.noise import noise_vector
 from math import sin,cos,pi,sqrt,acos,atan2
 random.seed(27)
 OUT=os.environ.get("SC_RENDER_DIR","/tmp/snowcircle-rig")
@@ -16,19 +17,22 @@ def mat(name,color,rough=.52,metal=0,noise=False):
   bump=n.new('ShaderNodeBump');bump.inputs['Strength'].default_value=.22;bump.inputs['Distance'].default_value=.047;m.node_tree.links.new(x.outputs['Fac'],bump.inputs['Height']);m.node_tree.links.new(bump.outputs['Normal'],bs.inputs['Normal'])
   bs.inputs['Sheen Weight'].default_value=.28
  return m
-wool=[mat('Wool '+str(i),c,rough=.77,noise=True) for i,c in enumerate([(0.88,.80,.65),(.93,.86,.73),(.96,.89,.77),(.84,.76,.62),(.91,.83,.69)])]
-face=mat('Warm face',(.79,.66,.49),.66,noise=True)
-cream=mat('Muzzle',(.96,.87,.74),.7,noise=True)
-pink=mat('Ear pink',(.70,.40,.34),.6)
-nose=mat('Nose',(.29,.145,.12),.44)
-hoof=mat('Hooves',(.12,.10,.079),.58)
-eye=mat('Glossy dark eyes',(.012,.008,.006),.21)
-iris=mat('Iris',(.16,.078,.033),.34)
+wool=[mat('Cream boucle fleece '+str(i),c,rough=.92,noise=True) for i,c in enumerate([(.80,.68,.49),(.87,.75,.56),(.91,.80,.63),(.76,.64,.46),(.84,.72,.53)])]
+face=mat('Beige velour plush',(.75,.53,.32),.88,noise=True)
+cream=mat('Soft cream velour',(.84,.69,.49),.91,noise=True)
+pink=mat('Dusty pink sewn lining',(.70,.40,.32),.89,noise=True)
+nose=mat('Brown embroidery thread',(.19,.084,.04),.85,noise=True)
+hoof=mat('Cappuccino sewn fabric feet',(.40,.24,.135),.90,noise=True)
+eye=mat('Small black safety beads',(.008,.005,.003),.26)
+iris=eye
 white=mat('Eye sparkle',(1,1,1),.2)
-red=mat('Santa velvet',(.48,.004,.008),.76,noise=True)
-trim=mat('White plush cuff',(.98,.96,.89),.81,noise=True)
-leather=mat('Black costume leather',(.025,.025,.031),.5,noise=True)
+red=mat('Deep crimson woven Santa velvet',(.40,.002,.007),.87,noise=True)
+trim=mat('Cream plush cuff',(.92,.86,.73),.93,noise=True)
+leather=mat('Black parade costume leather',(.025,.025,.031),.5,noise=True)
 metal=mat('Silver decoration',(.70,.74,.78),.27,.85)
+fiberMats=[mat('Fleece fiber '+str(i),c,rough=.93) for i,c in enumerate([(.85,.72,.53),(.89,.78,.59),(.80,.68,.49),(.84,.72,.53)])]
+faceFiber=mat('Velour surface fiber',(.76,.56,.36),rough=.91)
+trimFiber=mat('Trim fiber',(.96,.91,.80),rough=.92)
 def empty(name,parent=None,loc=(0,0,0)):
  o=bpy.data.objects.new(name,None);bpy.context.collection.objects.link(o);o.parent=parent;o.location=loc;return o
 def ell(name,loc,scale,material,parent=None,rot=None,segments=20,rings=12):
@@ -48,55 +52,127 @@ def path(name,points,r,material,parent):
  sp=c.splines.new('BEZIER');sp.bezier_points.add(len(points)-1)
  for bp,co in zip(sp.bezier_points,points):bp.co=co;bp.handle_left_type=bp.handle_right_type='AUTO'
  o=bpy.data.objects.new(name,c);bpy.context.collection.objects.link(o);o.parent=parent;c.materials.append(material);return o
+# Original fabric toy: continuous padded shapes, short curled boucle fibers,
+# stitched fabric face and hanging ears. No large separate wool balls.
+def surface(n,radii,organic):
+ v=Vector(n);noise=0
+ if organic:
+  noise=.056*noise_vector(v*13.0)[0]+.026*noise_vector(v*28.0)[1]+.014*noise_vector(v*54.0)[2]
+ return Vector((n[0]*radii[0]*(1+noise),n[1]*radii[1]*(1+noise),n[2]*radii[2]*(1+noise)))
+def softmesh(name,loc,radii,material,parent,rot=None,organic=False):
+ o=ell(name,loc,radii,material,parent,rot,segments=56,rings=36)
+ if organic:
+  for v in o.data.vertices:
+   n=v.co.normalized();q=surface(n,radii,True);v.co=(q.x/radii[0],q.y/radii[1],q.z/radii[2])
+ return o
+def fibers(name,loc,radii,parent,count,length,thickness,materials,seed,organic=False,rot=None,region=None):
+ if count<=0:return None
+ rng=random.Random(seed)
+ c=bpy.data.curves.new(name,'CURVE');c.dimensions='3D';c.resolution_u=1;c.bevel_depth=thickness;c.bevel_resolution=0
+ for m in materials:c.materials.append(m)
+ attempts=0
+ for i in range(count):
+  while True:
+   z=rng.uniform(-1,1);a=rng.uniform(0,2*pi);r=sqrt(max(0,1-z*z));n=Vector((r*cos(a),r*sin(a),z))
+   if region is None or region(n):break
+   attempts+=1
+  base=surface(n,radii,organic)
+  normal=Vector((n.x/radii[0],n.y/radii[1],n.z/radii[2])).normalized()
+  t=normal.cross(Vector((0,0,1)))
+  if t.length<.05:t=normal.cross(Vector((0,1,0)))
+  t.normalize();b=normal.cross(t);angle=rng.random()*2*pi
+  L=length*rng.uniform(.52,1.35);curl=L*rng.uniform(.20,.36)
+  # 6 points form a short hooked plush fibre with a soft eccentric curl.
+  sp=c.splines.new('POLY');sp.points.add(5);sp.material_index=rng.randrange(len(materials))
+  for j,pt in enumerate(sp.points):
+   q=j/5;turn=angle+q*pi*1.65
+   p=base+normal*(L*q*.78)+t*(curl*(cos(turn)-cos(angle)))+b*(curl*(sin(turn)-sin(angle)))
+   pt.co=(*p,1);pt.radius=1.05-.70*q
+ o=bpy.data.objects.new(name,c);bpy.context.collection.objects.link(o);o.parent=parent;o.location=loc
+ if rot:o.rotation_euler=rot
+ return o
+def plush(name,loc,radii,material,parent,count=0,l=.055,th=.0032,seed=5,fs=None,organic=False,rot=None,region=None):
+ o=softmesh(name,loc,radii,material,parent,rot,organic)
+ if count:fibers(name+' pile',loc,radii,parent,count,l,th,fs or fiberMats,seed,organic,rot,region)
+ return o
+def boucle(name,loc,radii,parent,num,seed,region=None):
+ rng=random.Random(seed);verts=[];faces=[];materials=[]
+ # A single mesh of shallow, imperfect curled clusters integrated in the fabric.
+ for i in range(num):
+  while True:
+   z=rng.uniform(-1,1);a=rng.uniform(0,2*pi);r=sqrt(1-z*z);n=Vector((r*cos(a),r*sin(a),z))
+   if region is None or region(n):break
+  p=surface(n,radii,True);normal=Vector((n.x/radii[0],n.y/radii[1],n.z/radii[2])).normalized()
+  t=normal.cross(Vector((0,0,1)));t=normal.cross(Vector((0,1,0))) if t.length<.05 else t;t.normalize();b=normal.cross(t)
+  r0=rng.uniform(.034,.070);r1=r0*rng.uniform(.75,1.33);height=r0*rng.uniform(.40,.68)
+  p-=normal*r0*.17
+  start=len(verts);segments=9;rings=6
+  for j in range(rings):
+   theta=pi*j/(rings-1)
+   for k in range(segments):
+    q=2*pi*k/segments;rr=1+.1*sin(q*3+i)
+    v=p+t*(r0*sin(theta)*cos(q)*rr)+b*(r1*sin(theta)*sin(q)*rr)+normal*(height*cos(theta))
+    verts.append(tuple(v))
+  for j in range(rings-1):
+   for k in range(segments):
+    u=start+j*segments+k;v=start+j*segments+(k+1)%segments;faces.append((u,v,v+segments,u+segments));materials.append(rng.randrange(len(wool)))
+ mesh=bpy.data.meshes.new(name);mesh.from_pydata(verts,[],faces);mesh.update()
+ o=bpy.data.objects.new(name,mesh);bpy.context.collection.objects.link(o);o.parent=parent;o.location=loc
+ for mat in wool:mesh.materials.append(mat)
+ for i,p in enumerate(mesh.polygons):p.use_smooth=True;p.material_index=materials[i]
+ return o
 root=empty('rig root');body=empty('body rig',root,(0,0,1.08))
-# round plump body, compact proportions and soft curls around silhouette
-ell('Round body',(0,0,0),(.91,.63,.66),wool[1],body,segments=32,rings=20)
-rng=random.Random(301)
-for i in range(119):
- z=1-2*(i+.5)/119; phi=i*pi*(3-sqrt(5)); r=sqrt(1-z*z)
- x,y,zz=r*cos(phi),r*sin(phi),z
- if x>.79 or zz<-.82:continue
- base=Vector((.85*x,.58*y,.59*zz));sz=rng.uniform(.13,.195)
- ell('Soft wool curl',base,(sz*rng.uniform(1,1.23),sz*rng.uniform(.89,1.12),sz*rng.uniform(.86,1.1)),wool[i%len(wool)],body,segments=14,rings=10)
-tail=empty('wagging tail',body,(-.84,0,.06))
-ell('tail',( -.13,0,.02),(.26,.22,.21),wool[2],tail)
-for i in range(5):
- a=i*2*pi/5;ell('tail curl',(-.18,.115*cos(a),.02+.11*sin(a)),(.12,.12,.12),wool[(i+1)%5],tail,segments=12,rings=8)
-neck=ell('neck',(.58,0,.23),(.48,.43,.54),wool[1],body)
-head=empty('head',body,(.74,0,.43))
-ell('round head',(.08,0,.12),(.54,.46,.54),face,head,segments=32,rings=20)
-ell('Cheek left',(.12,-.20,-.08),(.44,.26,.34),cream,head)
-ell('Cheek right',(.12,.20,-.08),(.44,.26,.34),cream,head)
-ell('muzzle',(.40,0,-.08),(.34,.32,.24),cream,head,segments=28,rings=18)
-ell('nose',(.65,0,-.015),(.085,.17,.10),nose,head)
+plush('Rounded stuffed boucle body',(0,0,.015),(.86,.70,.70),wool[1],body,5800,.078,.0044,31,organic=True)
+boucle('Tiny irregular fleece curls',(0,0,.015),(.86,.70,.70),body,540,912)
+tail=empty('wagging fabric tail',body,(-.79,0,.045))
+plush('Soft stuffed tail',(-.12,0,.02),(.22,.20,.21),wool[1],tail,380,.075,.0035,38,organic=True)
+plush('Padded chest',(.46,0,.20),(.44,.49,.48),wool[0],body,1200,.08,.0036,42,organic=True)
+head=empty('head',body,(.69,0,.49))
+# Wool hood with continuous cotton-like pile, face panel sits in front.
+plush('Woolen head hood',(.04,0,.12),(.46,.555,.55),wool[1],head,2600,.079,.0038,61,organic=True,region=lambda n:n.x<.68 or n.z>.45)
+boucle('Curled fleece around face',(.04,0,.12),(.46,.555,.55),head,210,917,region=lambda n:n.x<.55 or n.z>.48)
+# Fabric muzzle panel is a single soft oval, deliberately not a long animal snout.
+plush('Sewn oval velour face',(.315,0,.045),(.365,.48,.415),face,head,1100,.018,.0025,63,fs=[faceFiber])
+def frontx(y,z):return .315+.365*sqrt(max(.02,1-(y/.48)**2-((z-.045)/.415)**2))
+# Embroidered Y nose and stitched little smile, flush with the toy fabric.
+path('embroidered nose left',[(frontx(-.057,.008)+.010,-.057,.008),(frontx(0,-.038)+.015,0,-.038),(frontx(.057,.008)+.010,.057,.008)],.018,nose,head)
+ell('Small soft stitched nose',(frontx(0,-.006)+.018,0,-.006),(.025,.065,.044),nose,head,segments=22,rings=14)
+path('embroidered nose center',[(frontx(0,-.035)+.016,0,-.035),(frontx(0,-.116)+.013,0,-.116)],.011,nose,head)
 for side in [-1,1]:
- ell('nostril',(.702,side*.08,-.013),(.018,.04,.027),eye,head)
- path('smile',[(.668,0,-.085),(.632,side*.1,-.14),(.545,side*.20,-.12)],.011,nose,head)
- # Eyes angled toward the face, exaggerated but not enormous.
- ec=(.31,side*.355,.24)
- ell('eye socket',ec,(.169,.079,.173),cream,head,rot=(0,0,side*-.38))
- ell('eye iris',(.357,side*.402,.245),(.118,.065,.139),iris,head,rot=(0,0,side*-.5))
- ell('black pupil',(.385,side*.429,.25),(.086,.042,.109),eye,head,rot=(0,0,side*-.45))
- ell('eye glint',(.411,side*.457,.285),(.028,.014,.032),white,head)
- ell('eye glint small',(.38,side*.458,.23),(.012,.009,.014),white,head)
+ path('embroidered smile',[(frontx(0,-.114)+.013,0,-.114),(frontx(side*.085,-.153)+.011,side*.085,-.153),(frontx(side*.136,-.112)+.012,side*.136,-.112)],.011,nose,head)
+ # Small round black bead eyes partially embedded in the velvet.
+ y=side*.225;z=.152;x=frontx(y,z)
+ ell('Inset black safety eye',(x+.018,y,z),(.071,.077,.081),eye,head,segments=24,rings=16,rot=(0,0,side*.29))
+ # Tiny thread at the corner of the eye instead of a cartoon white eyeball.
 ear=[]
 for side in [-1,1]:
- e=empty('ear',head,(.015,side*.36,.31));e.rotation_euler[0]=side*.18;ear.append(e)
- ell('floppy ear',(-.015,side*.22,-.045),(.17,.34,.105),face,e,rot=(side*-.13,0,side*.10))
- ell('pink ear lining',(.045,side*.23,-.032),(.104,.25,.057),pink,e,rot=(side*-.10,0,side*.10))
-for i in range(15):
- a=2*pi*i/15;ell('forehead fleece',(-.045+.25*cos(a),.28*sin(a),.48+.035*sin(a*3)),(.18,.16,.15),wool[(i+1)%5],head,segments=14,rings=10)
-# Santa hat: curved plush taper, fuzzy scalloped brim + pompom.
-hat=empty('Santa hat',head,(-.03,0,.53));hat.rotation_euler[1]=-.10
-torus('white brim',(0,0,.015),.325,.095,trim,hat,scale=(1.03,1.04,.85))
-for i in range(20):
- a=i*2*pi/20;ell('brim fuzz',(.325*cos(a),.325*sin(a),.016),(.09,.09,.078),trim,hat,segments=12,rings=8)
+ e=empty('floppy cloth ear',head,(.07,side*.535,.235));e.rotation_euler[0]=side*.18;ear.append(e)
+ rot=(side*.65,-.10,side*.035)
+ plush('Long padded ear',(.06,side*.23,-.24),(.145,.195,.355),cream,e,480,.027,.0026,75+side,fs=[faceFiber],rot=rot)
+ plush('Sewn pink ear lining',(.185,side*.245,-.245),(.050,.143,.286),pink,e,230,.014,.0021,85+side,fs=[faceFiber],rot=rot)
+# Soft low hat on the wool hood, with fuzzy trim (not a hard cone).
+hat=empty('Santa hat',head,(.055,0,.605));hat.rotation_euler[1]=-.10
+torus('white brim',(0,0,.0),.35,.105,trim,hat,scale=(1.03,1.04,.85))
+# fluffy trim fibers sprinkled round the padded brim
+def trimring():
+ c=bpy.data.curves.new('Brim pile','CURVE');c.dimensions='3D';c.resolution_u=1;c.bevel_depth=.0032;c.bevel_resolution=0;c.materials.append(trimFiber)
+ r=random.Random(67)
+ for i in range(950):
+  a=r.uniform(0,2*pi);b=r.uniform(0,2*pi)
+  n=Vector((cos(a)*cos(b),sin(a)*cos(b),sin(b)))
+  p=Vector(((.35+.10*cos(b))*cos(a),(.35+.10*cos(b))*sin(a),.088*sin(b)))
+  tt=Vector((-sin(a),cos(a),0));L=r.uniform(.025,.06)
+  sp=c.splines.new('POLY');sp.points.add(3)
+  for j,pt in enumerate(sp.points):
+   q=j/3;v=p+n*(L*q)+tt*(.014*sin(q*pi*1.5));pt.co=(*v,1);pt.radius=1-.65*q
+ o=bpy.data.objects.new('Brim pile',c);bpy.context.collection.objects.link(o);o.parent=hat
+trimring()
 def cone_hat():
  rings=[(0,.29,0),(.14,.28,-.02),(.30,.22,-.09),(.44,.155,-.19),(.50,.095,-.30),(.43,.055,-.40),(.34,.017,-.49)]
  verts=[];faces=[];n=24
  for h,r,x in rings:
   for i in range(n):
-   a=2*pi*i/n;rr=r*(1+.045*cos(a*3+h*8));verts.append((x+rr*cos(a),rr*sin(a),h+.018*sin(a*2)))
+   a=2*pi*i/n;rr=r*(1+.045*cos(a*3+h*8));verts.append((x*.30+rr*cos(a),-x*.90+rr*sin(a),h+.018*sin(a*2)))
  for j in range(len(rings)-1):
   for i in range(n):
    a=j*n+i;b=j*n+(i+1)%n;faces.append((a,b,b+n,a+n))
@@ -105,39 +181,38 @@ def cone_hat():
  for p in mesh.polygons:p.use_smooth=True
  mod=o.modifiers.new('cloth softening','SUBSURF');mod.levels=2;mod.render_levels=2
 cone_hat()
-ell('pompom',(-.49,0,.33),(.135,.135,.14),trim,hat)
-for i in range(7):
- a=i*2*pi/7;ell('pompom fuzz',(-.49+.07*cos(a),.07*sin(a),.34),(.065,.065,.065),trim,hat,segments=12,rings=8)
+plush('Puffy pompom',(-.147,.441,.33),(.14,.14,.145),trim,hat,420,.062,.0032,87,fs=[trimFiber],organic=True)
 legs=[]
-for i,(x,y) in enumerate([( .49,-.35),(.49,.35),(-.49,-.35),(-.49,.35)]):
+for i,(x,y) in enumerate([( .47,-.36),(.47,.36),(-.49,-.36),(-.49,.36)]):
  hip=empty('leg '+str(i),body,(x,y,-.19))
- ell('upper shaggy leg',(0,0,-.17),(.19,.17,.31),wool[(i+1)%5],hip)
+ plush('Plush stuffed upper leg',(0,0,-.17),(.195,.183,.292),wool[1],hip,380,.060,.003,99+i,organic=True)
  knee=empty('knee',hip,(0,0,-.405))
- ell('lower leg',(0,0,-.175),(.13,.12,.225),face,knee)
+ plush('Plush stuffed lower leg',(0,0,-.165),(.155,.146,.215),wool[0],knee,260,.048,.0028,109+i,organic=True)
  foot=empty('foot',knee,(0,0,-.35))
- ell('hoof',(.018,0,-.025),(.15,.128,.116),hoof,foot)
- path('hoof split',[(.158,-.005,-.04),(.159,0,.01),(.155,0,.056)],.007,face,foot)
+ plush('Rounded brown fabric foot',(.016,0,-.018),(.167,.144,.123),hoof,foot,160,.014,.0019,119+i,fs=[faceFiber])
+ # a faint little seam on each stuffed foot
+ path('sewn hoof seam',[(.140,-.060,-.05),(.166,0,-.054),(.140,.060,-.05)],.006,nose,foot)
  legs.append((hip,knee,foot))
 # Guest: harmless black parade costume with decorative loose chain patterns.
 costume=empty('costume',body)
-collar=torus('collar',(.79,0,.28),.48,.078,leather,costume,rot=(0,pi/2-.20,0),scale=(1.0,1.0,1))
+collar=torus('collar',(.69,0,.26),.51,.070,leather,costume,rot=(0,pi/2-.20,0),scale=(1.0,1.0,1))
 def strap(x,width):
  n=48;vert=[];faces=[]
  for dx in [-width/2,width/2]:
   for j in range(n):
-   a=j*2*pi/n;vert.append((x+dx,.755*cos(a),.795*sin(a)))
+   a=j*2*pi/n;vert.append((x+dx,.80*cos(a),.84*sin(a)))
  for j in range(n):faces.append((j,(j+1)%n,(j+1)%n+n,j+n))
  mesh=bpy.data.meshes.new('harness ribbon');mesh.from_pydata(vert,[],faces);mesh.update();o=bpy.data.objects.new('black harness band',mesh);bpy.context.collection.objects.link(o);o.parent=costume;o.data.materials.append(leather)
  mod=o.modifiers.new('Leather thickness','SOLIDIFY');mod.thickness=.035
  for p in mesh.polygons:p.use_smooth=True
 strap(-.30,.26);strap(.24,.25)
 for side in [-1,1]:
- path('body harness',[( -.64,side*.65,.32),(-.10,side*.81,.38),(.55,side*.64,.30)],.085,leather,costume)
- path('cross band',[(-.36,side*.74,.45),(-.28,side*.83,.03),(-.16,side*.68,-.27)],.073,leather,costume)
+ path('body harness',[( -.64,side*.65,.32),(-.10,side*.87,.38),(.55,side*.64,.30)],.085,leather,costume)
+ path('cross band',[(-.36,side*.74,.45),(-.28,side*.89,.03),(-.16,side*.68,-.27)],.073,leather,costume)
  for x in [-.48,-.17,.18,.46]:
-  ell('costume stud',(x,side*.80,.30),(.036,.035,.036),metal,costume,segments=12,rings=8)
- torus('shiny buckle',(.04,side*.86,.31),.095,.026,metal,costume,rot=(pi/2,0,0))
-cap=empty('black cap',head,(-.03,0,.53))
+  ell('costume stud',(x,side*.86,.30),(.036,.035,.036),metal,costume,segments=12,rings=8)
+ torus('shiny buckle',(.04,side*.91,.31),.095,.026,metal,costume,rot=(pi/2,0,0))
+cap=empty('black cap',head,(.05,0,.58))
 ell('black parade cap',(0,0,.035),(.34,.34,.20),leather,cap)
 ell('cap brim',(.22,0,-.040),(.31,.30,.043),leather,cap)
 for i in range(12):
@@ -158,15 +233,15 @@ def costume_on(on):
  for c in cuffs:hidden(c,not on)
 def aim(o,p):o.rotation_euler=(Vector(p)-o.location).to_track_quat('-Z','Y').to_euler()
 # Three-quarter viewing angle and soft cinematic light; transparent ground.
-bpy.ops.object.camera_add(location=(4.8,-10,3.8));cam=bpy.context.object;aim(cam,(0,0,1.2));cam.data.type='ORTHO';cam.data.ortho_scale=3.55
+bpy.ops.object.camera_add(location=(4.8,-10,3.8));cam=bpy.context.object;aim(cam,(0,0,1.2));cam.data.type='ORTHO';cam.data.ortho_scale=3.72
 s=bpy.context.scene;s.camera=cam
-for name,loc,power,sz,col in [('Key',(0,-4,6),520,5,(1,.91,.79)),('Fill',(2,4,4),330,4,(.79,.88,1)),('Rim',(-4,-1,4),340,3,(1,.97,.90)),('Bounce',(2,-3,-1),105,4,(.85,.91,1))]:
+for name,loc,power,sz,col in [('Key',(1,-4,6),490,4.0,(1,.95,.89)),('Fill',(2,4,4),255,4,(.87,.93,1)),('Rim',(-4,-1,4),325,3,(1,.97,.92)),('Bounce',(2,-3,-1),105,4,(.85,.91,1))]:
  bpy.ops.object.light_add(type='AREA',location=loc);l=bpy.context.object;l.name=name;l.data.energy=power;l.data.shape='DISK';l.data.size=sz;l.data.color=col;aim(l,(0,0,1))
-s.world.use_nodes=True;s.world.node_tree.nodes.get('Background').inputs[0].default_value=(.35,.39,.45,1);s.world.node_tree.nodes.get('Background').inputs[1].default_value=.35
-s.render.engine='CYCLES';s.cycles.samples=40;s.cycles.use_denoising=False;s.cycles.adaptive_threshold=.12;s.cycles.max_bounces=4
+s.world.use_nodes=True;s.world.node_tree.nodes.get('Background').inputs[0].default_value=(.35,.39,.45,1);s.world.node_tree.nodes.get('Background').inputs[1].default_value=.26
+s.render.engine='CYCLES';s.cycles.samples=64;s.cycles.use_denoising=False;s.cycles.adaptive_threshold=.12;s.cycles.max_bounces=4
 s.render.resolution_x=s.render.resolution_y=248;s.render.resolution_percentage=100;s.render.film_transparent=True
 s.render.image_settings.file_format='PNG';s.render.image_settings.color_mode='RGBA';s.render.image_settings.color_depth='8';s.render.fps=30
-s.view_settings.view_transform='AgX';s.view_settings.exposure=.22
+s.view_settings.view_transform='AgX';s.view_settings.exposure=.10
 from bpy_extras.object_utils import world_to_camera_view
 bpy.context.view_layer.update();print('GROUND',tuple(world_to_camera_view(s,cam,Vector((0,0,0)))),flush=True);s.render.use_file_extension=True
 def legik(i,tx,tz,bodyz,pitch):
@@ -183,7 +258,7 @@ def pose(action,t,on=False):
  reset();p=t*2*pi
  # Constant rig; legs articulate instead of morphing different sheep.
  if action=='idle':
-  root.rotation_euler[2]=-.86+.09*sin(p)
+  root.rotation_euler[2]=-1.02+.07*sin(p)
   body.location.z=1.02+.014*sin(p*2);body.scale=(1+.012*sin(p),1+.018*sin(p),1-.014*sin(p))
   head.rotation_euler=(.035*sin(p),.065*sin(p+.7),.12*sin(p))
   for i in range(4):legik(i,.02*sin(p+i),.115,body.location.z,0)
@@ -219,17 +294,17 @@ def pose(action,t,on=False):
   k=smooth(0,.82,t);body.location.z=1.02-.30*k;body.rotation_euler[0]=1.20*k;body.rotation_euler[1]=-.18*k;head.rotation_euler[1]=.12*k
   for i in range(4):legik(i,.065*sin(p+i),.14+.27*k,body.location.z,0)
  elif action=='sitdown':
-  k=smooth(0,1,t);root.rotation_euler[2]=-.86
+  k=smooth(0,1,t);root.rotation_euler[2]=-1.02
   body.location.z=1.02-.32*k;body.rotation_euler[1]=-.13*k
   for i in range(4):legik(i,(.15 if i<2 else -.12)*k,.13,body.location.z,-.13*k)
   head.rotation_euler[1]=.12*k
  elif action=='sit':
   # End in a cute seated crouch, small breathing/ear motion.
-  root.rotation_euler[2]=-.86;body.location.z=.70+.012*sin(p);body.rotation_euler[1]=-.13
+  root.rotation_euler[2]=-1.02;body.location.z=.70+.012*sin(p);body.rotation_euler[1]=-.13
   for i in range(4):legik(i,.15 if i<2 else -.12,.13,body.location.z,-.13)
   head.rotation_euler[1]=.12+.05*sin(p)
  tail.rotation_euler[2]=.16*sin(p*2+.1)
- for i,e in enumerate(ear):e.rotation_euler[0]=(-1 if i==0 else 1)*(.18+.12*sin(p+i))
+ for i,e in enumerate(ear):e.rotation_euler[0]=(-1 if i==0 else 1)*(.16+.075*sin(p+i))
  # Decorative chains follow the leg cuffs in world space with loose sag.
  if on:
   bpy.context.view_layer.update()
@@ -241,16 +316,16 @@ def pose(action,t,on=False):
     q=(j+.5)/len(chain);pt=start.lerp(end,q);pt.z-=.13*sin(pi*q);pt.y+=(-1 if i%2==0 else 1)*.15*sin(pi*q);l.location=pt
     tangent=(end-start)+Vector((0,0,-.09*pi*cos(pi*q)));l.rotation_euler=tangent.to_track_quat('X','Z').to_euler();l.rotation_euler.rotate_axis('X',pi/2*(j%2))
 def render(path,action,t,on=False):
- costume_on(on);pose(action,t,on);s.render.filepath=path;bpy.ops.render.render(write_still=True)
+ costume_on(on);pose(action,t,on);s.cycles.samples=88 if action in ['idle','sitdown','sit'] else 48;s.cycles.adaptive_threshold=.075 if action in ['idle','sitdown','sit'] else .115;s.render.filepath=path;bpy.ops.render.render(write_still=True)
 just=os.environ.get('SAMPLE','')
 if just:
  render(os.path.join(OUT,'sample.png'),'idle',.1,False);render(os.path.join(OUT,'guest.png'),'run',.15,True)
 else:
  # 16 phases for run/fall, 12 for idle, jump, crouch, roll; same rig every time.
  actions={'idle':12,'run':20,'air':12,'fall':16,'land':12,'roll':20,'flop':14,'sitdown':12,'sit':8}
- for kind in [os.environ['KIND']] if os.environ.get('KIND') else ['santa','guest']:
-  for action,n in actions.items():
-   if kind=='guest' and action in ['idle','sitdown','sit']:continue
+ jobs=[tuple(x.split(':')) for x in os.environ['JOBS'].split(',')] if os.environ.get('JOBS') else [('santa',a) for a in actions]+[('guest','run')]
+ for kind,action in jobs:
+   n=actions[action]
    for i in range(n):
     f=os.path.join(OUT,f'{kind}-{action}-{i:02}.png')
     if os.path.exists(f):continue

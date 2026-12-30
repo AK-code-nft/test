@@ -40,3 +40,5 @@ codec, segmentation and snap tests on actual Android hardware.
   The original procedural rig can be regenerated with Blender 4.3:
   `SC_RENDER_DIR=/tmp/snowcircle-rig blender -b -t 6 --python tools/render_sheep.py`,
   then `SC_RENDER_DIR=/tmp/snowcircle-rig python tools/pack_sheep.py` (Pillow and NumPy).
+
+- v2.8: plush toy makeover, with dense softly curled fleece fibers, padded hanging ears, fabric paws, an inset velvet face, small black bead eyes, stitched nose and smile, and a fluffy floppy Santa hat. All running, falling, rolling and resting clips are preserved. The guest has a compact running-only atlas for lower memory use.

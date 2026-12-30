@@ -63,7 +63,8 @@
       const passing=items.filter(p=>p.type==='run'&&p.cue>=0&&p.cue<=.72&&p.exit!==null&&p.exit<=.985);
       const near=passing.filter(p=>p.lane!==0);
       const fallback=items.filter(p=>p.type==='run'&&p.cue<=.65);
-      const candidates=near.length?near:passing.length?passing:fallback.length?fallback:items;
+      const runners=items.filter(p=>p.type==='run');
+      const candidates=near.length?near:passing.length?passing:fallback.length?fallback:runners.length?runners:items;
       return candidates[Math.min(candidates.length-1,Math.floor(this.costumeSeed*candidates.length))].i;
     }
     // The transition lasts about 1.35 seconds with the default five-second
@@ -156,16 +157,16 @@
     }
     lamb(ctx,x,ground,altitude,w,angle,flip,action,phase,opacity=1,scaleY=1,special=false){
       if(opacity<=0||w<=0)return;
-      const alt=special&&this.altSprite,N=this.size;
+      const alt=special&&action==='run'&&this.altSprite,N=this.size;
       const motion=this.motionFrame(action,phase);if(!motion)return;
-      const {index,data}=motion,cell=data.cell,scale=w*N/data.unit,ww=cell*scale,hh=cell*scale,base=(data.bases[alt?'guest':'santa'][index]||data.base)*scale,pivot=data.pivot*scale;
+      const {index,data}=motion,frame=alt?index-data.actions.run.start:index,cols=alt?data.guestCols:data.cols,cell=data.cell,scale=w*N/data.unit,ww=cell*scale,hh=cell*scale,base=(data.bases[alt?'guest':'santa'][frame]||data.base)*scale,pivot=data.pivot*scale;
       const px=x*N,gy=ground*N,foot=gy-altitude*N;
       const shade=w*N*(.84+clamp(altitude,0,.4)*.50);
       ctx.save();ctx.globalAlpha=clamp(opacity)*lerp(.65,.15,clamp(altitude/.43));
       ctx.drawImage(this.shadow,px-shade*.5,gy-5,shade,Math.max(4,w*N*.19));ctx.restore();
       ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-pivot*scaleY);
       ctx.rotate(angle);ctx.scale(flip?-1:1,scaleY);
-      ctx.drawImage(alt||this.sprite,index%data.cols*cell,Math.floor(index/data.cols)*cell,cell,cell,-ww*.5,pivot-base,ww,hh);ctx.restore();
+      ctx.drawImage(alt||this.sprite,frame%cols*cell,Math.floor(frame/cols)*cell,cell,cell,-ww*.5,pivot-base,ww,hh);ctx.restore();
     }
     meadow(ctx,reveal){
       // The meadow appears only after the snow curtain has fully concealed
