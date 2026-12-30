@@ -155,7 +155,8 @@
       const data=root.PlushAtlas||(typeof require!=='undefined'?require('./lamb-plush.js'):null);
       if(!data)return;
       const N=this.size,hero=action==='idle'||action==='sitdown'||action==='sit';
-      const frame=data[special?'guest':hero?'front':variant%3===0?'profile':'threeQuarter'];
+      const useGuest=!!(special&&this.altSprite);
+      const frame=data[useGuest?'guest':hero?'front':variant%3===0?'profile':'threeQuarter'];
       const q=clamp(phase),wave=2*Math.PI*phase;
       let r=angle,sy=scaleY,sx=1,lift=altitude;
       if(hero){
@@ -187,7 +188,7 @@
       ctx.drawImage(this.shadow,px-shade*.5,gy-Math.max(2,w*N*.045),shade,Math.max(4,w*N*.19));ctx.restore();
       ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-support);
       ctx.rotate(r);ctx.scale(flip?-1:1,1);
-      ctx.drawImage(this.sprite,frame.x,frame.y,frame.w,frame.h,-ww*.5,-hh*.5,ww,hh);ctx.restore();
+      ctx.drawImage(useGuest?this.altSprite:this.sprite,frame.x,frame.y,frame.w,frame.h,-ww*.5,-hh*.5,ww,hh);ctx.restore();
     }
     meadow(ctx,reveal){
       // The meadow appears only after the snow curtain has fully concealed

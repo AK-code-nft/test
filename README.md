@@ -48,3 +48,5 @@ codec, segmentation and snap tests on actual Android hardware.
   sheep, editable size control (75–145%), smooth continuous soft-toy bouncing,
   squash, tipping, free-fall and rolling. Each toy keeps one photographic
   identity throughout the motion; preview and export use the same timeline.
+
+- v2.10: guest toy artwork updated: uncovered fluffy plush body, small decorative black collar and paw bands with silver chains. Normal Santa toy atlas and all animations remain unchanged.

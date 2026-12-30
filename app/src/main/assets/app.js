@@ -199,6 +199,7 @@ function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'С
 const snowEngine=new SnowEngine(SIZE);
 const sheepSprite=new Image();sheepSprite.src='lamb-plush.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
+const guestSprite=new Image();sheepEngine.altSprite=guestSprite;guestSprite.src='lamb-guest-plush.webp';
 const winterField=new Image();winterField.src='winter-field.webp';sheepEngine.scene=winterField;
 const soundEngine=new SoundEngine();
 function getAudioContext(){
@@ -217,6 +218,8 @@ async function preparePreviewEffects(){
   try{const c=getAudioContext();await c.resume();return await soundEngine.load(c)?c:null}catch{return null}
 }
 sheepSprite.addEventListener('load',()=>{updateFinalUI()});
+guestSprite.addEventListener('load',()=>{updateFinalUI()});
+guestSprite.addEventListener('error',()=>{sheepEngine.altSprite=null;updateFinalUI()});
 sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
