@@ -68,3 +68,7 @@ codec, segmentation and snap tests on actual Android hardware.
 ### 2.13
 - Replace mechanically alternating entrances and evenly spaced lanes with per-video seeded randomized bursts, asymmetric clusters, continuous depth, varied timings and individual rolls/landings. Preview, seeks, rendering and audio share the same seed.
 - Give the single chain-accessory plush sheep a black leather Santa hat with white plush trim, pom-pom, studs and ring. Preserve the slightly extended foreground pass from 2.12.
+
+### 2.14
+- The black-hatted special guest is now an Easter egg, not a foreground overlay: drops into middle depth, briefly bounces, rolls, then runs beyond the side of the shot, naturally occluded by nearer sheep.
+- One slightly larger guest, never larger than the lead. Same deterministic trajectory drives the arrival sound and renders identically during seeks and export.

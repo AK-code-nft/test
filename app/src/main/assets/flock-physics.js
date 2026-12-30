@@ -19,19 +19,20 @@
         secondary=dominant===1?.68+r()*.18:.14+r()*.18;
       this.leadX=dominant===1?.59+r()*.07:.34+r()*.07;
       for(let i=0;i<this.count;i++){
-        const guestRunner=i===0,
-          depth=guestRunner?.80+r()*.14:r(),
+        const guest=i===0,
+          depth=guest?.47+r()*.11:r(),
           ground=.57+depth*.40,lane=depth<.34?0:depth<.66?1:2,
           w=lerp(.205,.40,depth)*(.86+r()*.33),
-          roll=r(),type=guestRunner?'run':i===1?'drop':i===2?'hop':roll<.47?'drop':roll<.64?'hop':roll<.81?'trip':'run',
+          roll=r(),type=guest?'drop':i===1?'drop':i===2?'hop':roll<.47?'drop':roll<.64?'hop':roll<.81?'trip':'run',
           dir=r()<.72?dominant:-dominant,
           wave=r(),phaseAt=wave<.36?.04+r()*.25:wave<.74?.30+r()*.24:.54+r()*.23,
-          birth=guestRunner?.055+r()*.065:i===1?.015+r()*.12:i===2?.12+r()*.13:phaseAt,
+          guestLife=Math.min(2.72,S*.91),
+          birth=guest?(Math.max(0,S-guestLife)*(.37+r()*.30)/S):i===1?.015+r()*.12:i===2?.12+r()*.13:phaseAt,
           spawn=birth*S,
           duration=Math.max(.08,S-spawn),start=dir>0?-.22-r()*.10:1.22+r()*.10,
           isEarly=type==='run'&&birth<.23,
           normalSpeed=(.29+r()*.31)*lerp(.84,1.10,depth),
-          speed=Math.max(normalSpeed,guestRunner?1.67/Math.max(.18,duration-.075):isEarly?1.52/Math.max(.18,duration-.09):.48/Math.max(.18,duration*.75)),
+          speed=Math.max(normalSpeed,isEarly?1.52/Math.max(.18,duration-.09):.48/Math.max(.18,duration*.75)),
           cluster=r(),target=cluster<.57?center:cluster<.82?secondary:.48,
           dropX=clamp(target+(r()+r()-1)*.38,-.04,1.04),
           fallTime=Math.min(.38+r()*.44,duration*.56),landTime=Math.min(.17+r()*.12,duration*.23),
@@ -45,8 +46,19 @@
           phase:r(),tumbleDir:dir*(r()<.65?1:-1),drift:(r()-.5)*.24,
           sway:(r()-.5)*.055,dropRoll:.09+r()*.21,restRoll:.035+r()*.075,
           bounce:.02+r()*.032,hopHeight:.07+r()*.10,tilt:.16+r()*.26};
+        // One surprise guest: descend from beyond the aperture, land in the
+        // middle depth (not an overlay), roll once, then leave outward behind
+        // the nearer toys. Give it a modest size advantage, never hero scale.
+        if(guest){
+          const side=this.leadX>.5?-1:1,landing=side<0?.315+r()*.055:.63+r()*.055;
+          Object.assign(p,{guest:true,guestLife,dir:side,flip:side<0,lane:1,
+            w:.395+r()*.015,ground:.77+r()*.018,dropX:landing,
+            fallHeight:1.04+r()*.08,fallTime:guestLife*.30,landTime:guestLife*.095,
+            tumbleTime:guestLife*.24,dropRoll:.16+r()*.045,flops:false,bounce:.045,
+            drift:.10,tilt:.30});
+        }
         this.items.push(p);this.stats[type==='drop'?'topEntries':'sideEntries']++;
-        if(type==='drop'){this.stats.floorHits++;if(flops)this.stats.flops++;else this.stats.rolls++}
+        if(type==='drop'){this.stats.floorHits++;if(p.flops)this.stats.flops++;else this.stats.rolls++}
         if(type==='trip')this.stats.rolls++;
         if(type==='hop')this.stats.hops++;
       }
@@ -58,14 +70,14 @@
           const u=k/this.steps,z=this.at(p,u);if(!z)continue;
           const centerY=z.ground-z.altitude-p.w*.48,dist=Math.hypot(z.x-.5,centerY-.5),inView=dist<.50+p.w*.40;
           if(inView&&!entered){entered=true;p.cue=u;p.x=clamp(z.x);p.y=clamp(centerY);this.stats.entries++}
-          if(entered&&!inView&&p.type!=='drop'&&((p.dir===1&&z.x>1)||(p.dir===-1&&z.x<0))){p.exit=u;this.stats.exits++;break}
+          if(entered&&!inView&&(p.type!=='drop'||p.guest)&&((p.dir===1&&z.x>1)||(p.dir===-1&&z.x<0))){p.exit=u;this.stats.exits++;break}
         }
         if(p.cue===null){p.cue=clamp(p.spawn+.12,0,.98)}
       }
     }
     runPhase(p,t){return mod(t*clamp(p.speed/(p.w*.71),1.4,4.6)+p.phase,1)}
     at(p,u){
-      let t=(clamp(u)-p.spawn)*this.seconds;if(t<0)return null;
+      let t=(clamp(u)-p.spawn)*this.seconds;if(t<0||(p.guest&&t>p.guestLife))return null;
       const {w,dir,type}=p;let ground=p.ground;
       let x=p.start,altitude=0,angle=0,sy=1,action='run',phase=this.runPhase(p,t),landed=false,powder=0;
       if(type==='drop'){
@@ -83,6 +95,15 @@
         }else{
           const q=t-F-L-R;x=p.dropX+dir*(.025+(p.flops?p.restRoll:p.dropRoll));
           if(p.flops){action='flop';phase=1-.12*(.5-.5*Math.cos(q*4.3));}
+          else if(p.guest){
+            const duration=Math.max(.04,p.guestLife-F-L-R),v=clamp(q/duration);
+            const end=dir<0?-.28:1.28;
+            // Exit through space behind the front row; accelerate smoothly
+            // instead of teleporting or vanishing after the tumble.
+            x=lerp(x,end,v*v*(2-v));
+            ground=lerp(p.ground,.66,smooth(0,1,v));
+            action='run';phase=mod(q*3.1+p.phase,1);
+          }
           else{x+=dir*Math.max(0,q-.13)*p.speed*.77;action='run';phase=this.runPhase(p,q);}
         }
       }else if(type==='trip'){
