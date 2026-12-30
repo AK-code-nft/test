@@ -24,6 +24,7 @@ function updateFinalUI(){
   $('finalSettings').hidden=!finalEnabled;
   $('finalDurationText').value=String(Math.round(finalSeconds()*10)/10).replace('.',',')+' с';
   $('sheepCountText').value=$('sheepCount').value;
+  $('sheepSizeText').value=$('sheepSize').value+'%';
   $('finalNote').textContent='Начало: '+fmtFine(finalStart())+'.'+(onsetTime()===null?' Без выбранного начала снега будет только финал.':'');
   if(state==='ready'&&mode==='import')start.disabled=!canExport();
 }
@@ -96,6 +97,7 @@ $('finalToggle').addEventListener('click',()=>{
 });
 $('finalDuration').addEventListener('input',()=>{sheepEngine.reset();updateFinalUI();syncTimeline()});
 $('sheepCount').addEventListener('input',updateFinalUI);
+$('sheepSize').addEventListener('input',updateFinalUI);
 $('previewFinal').addEventListener('click',()=>{
   if(state!=='ready'||mode!=='import'||!finalEnabled)return;
   stopEditor();sheepEngine.reset();seekEditor(finalStart());$('playPreview').click();
@@ -195,9 +197,8 @@ window.addEventListener('resize',()=>{if(state==='ready'&&mode==='import'){frame
 function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
 
 const snowEngine=new SnowEngine(SIZE);
-const sheepSprite=new Image();sheepSprite.src='lamb-rig.webp';
+const sheepSprite=new Image();sheepSprite.src='lamb-plush.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
-const costumeSprite=new Image();costumeSprite.src='lamb-guest-rig.webp';sheepEngine.altSprite=costumeSprite;
 const winterField=new Image();winterField.src='winter-field.webp';sheepEngine.scene=winterField;
 const soundEngine=new SoundEngine();
 function getAudioContext(){
@@ -216,8 +217,6 @@ async function preparePreviewEffects(){
   try{const c=getAudioContext();await c.resume();return await soundEngine.load(c)?c:null}catch{return null}
 }
 sheepSprite.addEventListener('load',()=>{updateFinalUI()});
-costumeSprite.addEventListener('load',()=>{updateFinalUI()});
-costumeSprite.addEventListener('error',()=>{sheepEngine.altSprite=null;updateFinalUI()});
 sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
@@ -349,7 +348,7 @@ function draw(now){
   // Leave the original snowfall/segmentation untouched before the finale.
   if(snowAge!==null&&snowAge>0&&hasMask&&!finalCovered)
     snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
-  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds());
+  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds(),Number($('sheepSize').value)/100);
   if(snowAge!==null&&snowAge>0&&!finalCovered)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
   // A clean neutral circular video rim (not a messenger-specific interface).
@@ -382,7 +381,7 @@ function setState(next){
   canvas.hidden=done;result.hidden=!done;previewVideo.hidden=!(mode==='import'&&(ready||next==='loading'));timer.hidden=!rec;rim.classList.toggle('recording',rec);
   flip.hidden=mode!=='camera';flip.disabled=!ready;mic.disabled=rec||pending||done;
   density.disabled=done||pending||rec; background.disabled=done||pending||rec; ramp.disabled=done||pending||rec;
-  $('finalToggle').disabled=done||pending||rec;$('finalDuration').disabled=done||pending||rec;$('sheepCount').disabled=done||pending||rec;
+  $('finalToggle').disabled=done||pending||rec;$('finalDuration').disabled=done||pending||rec;$('sheepCount').disabled=done||pending||rec;$('sheepSize').disabled=done||pending||rec;
   $('windVolume').disabled=done||pending||rec;$('sheepVolume').disabled=done||pending||rec;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';
   $('replace').disabled=rec||pending;

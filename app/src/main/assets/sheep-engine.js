@@ -147,26 +147,47 @@
       return this.layouts.get(key);
     }
     layout(count,seconds=5){return this.choreography(count,seconds).items}
-    motionFrame(action,phase){
-      const data=root.LambRig||(typeof require!=='undefined'?require('./lamb-rig.js'):null);
-      if(!data)return null;
-      const clip=data.actions[action]||data.actions.run;
-      const q=clip.loop?((phase%1)+1)%1:clamp(phase);
-      const offset=clip.loop?Math.floor(q*clip.n)%clip.n:Math.round(q*(clip.n-1));
-      return {index:clip.start+offset,data};
-    }
-    lamb(ctx,x,ground,altitude,w,angle,flip,action,phase,opacity=1,scaleY=1,special=false){
+    // Each toy keeps one photographic identity for its whole trip. Animate
+    // continuous position, rotation and soft-body squash, not morphs between
+    // unrelated AI drawings of the sheep.
+    lamb(ctx,x,ground,altitude,w,angle,flip,action,phase,opacity=1,scaleY=1,special=false,variant=0){
       if(opacity<=0||w<=0)return;
-      const alt=special&&action==='run'&&this.altSprite,N=this.size;
-      const motion=this.motionFrame(action,phase);if(!motion)return;
-      const {index,data}=motion,frame=alt?index-data.actions.run.start:index,cols=alt?data.guestCols:data.cols,cell=data.cell,scale=w*N/data.unit,ww=cell*scale,hh=cell*scale,base=(data.bases[alt?'guest':'santa'][frame]||data.base)*scale,pivot=data.pivot*scale;
-      const px=x*N,gy=ground*N,foot=gy-altitude*N;
-      const shade=w*N*(.84+clamp(altitude,0,.4)*.50);
-      ctx.save();ctx.globalAlpha=clamp(opacity)*lerp(.65,.15,clamp(altitude/.43));
-      ctx.drawImage(this.shadow,px-shade*.5,gy-5,shade,Math.max(4,w*N*.19));ctx.restore();
-      ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-pivot*scaleY);
-      ctx.rotate(angle);ctx.scale(flip?-1:1,scaleY);
-      ctx.drawImage(alt||this.sprite,frame%cols*cell,Math.floor(frame/cols)*cell,cell,cell,-ww*.5,pivot-base,ww,hh);ctx.restore();
+      const data=root.PlushAtlas||(typeof require!=='undefined'?require('./lamb-plush.js'):null);
+      if(!data)return;
+      const N=this.size,hero=action==='idle'||action==='sitdown'||action==='sit';
+      const frame=data[special?'guest':hero?'front':variant%3===0?'profile':'threeQuarter'];
+      const q=clamp(phase),wave=2*Math.PI*phase;
+      let r=angle,sy=scaleY,sx=1,lift=altitude;
+      if(hero){
+        r+=.022*Math.sin(wave);sy*=1+.017*Math.sin(wave);sx*=1-.008*Math.sin(wave);
+      }else if(action==='run'){
+        // A stuffed toy bounces on its short paws, tilting forward and
+        // backward as a single soft mass. The gait is periodic, not a slideshow.
+        const bounce=Math.pow(Math.sin(Math.PI*phase),2);
+        lift+=w*.105*bounce;sy*=.96+.11*bounce;sx*=1.025-.04*bounce;
+        r+=.10*Math.sin(wave)*(flip?-1:1);
+      }else if(action==='land'){
+        const impact=Math.sin(Math.PI*q);
+        sy*=1-.19*impact;sx*=1+.10*impact;
+      }else if(action==='roll'){
+        r+=(flip?-1:1)*2*Math.PI*smooth(0,1,q);
+        lift+=w*.04*Math.sin(Math.PI*q);
+      }else if(action==='flop'){
+        r+=(flip?-1:1)*1.48*smooth(0,.92,q);
+        sy*=1-.08*smooth(.25,.8,q);
+      }else if(action==='fall'){
+        sy*=1.025;sx*=.99;
+      }
+      const ww=w*N*sx,hh=w*N*frame.h/frame.w*sy;
+      const px=x*N,gy=ground*N,foot=gy-lift*N;
+      // Rounded plush-toy contact envelope, so tumbling stays on the ground.
+      const support=Math.hypot(Math.sin(r)*ww*.48,Math.cos(r)*hh*.5);
+      const shade=w*N*(.84+clamp(lift,0,.4)*.50);
+      ctx.save();ctx.globalAlpha=clamp(opacity)*lerp(.70,.11,clamp(lift/.43));
+      ctx.drawImage(this.shadow,px-shade*.5,gy-Math.max(2,w*N*.045),shade,Math.max(4,w*N*.19));ctx.restore();
+      ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-support);
+      ctx.rotate(r);ctx.scale(flip?-1:1,1);
+      ctx.drawImage(this.sprite,frame.x,frame.y,frame.w,frame.h,-ww*.5,-hh*.5,ww,hh);ctx.restore();
     }
     meadow(ctx,reveal){
       // The meadow appears only after the snow curtain has fully concealed
@@ -175,12 +196,13 @@
       if(!this.scene||!(this.scene.naturalWidth||this.scene.width))return;
       ctx.save();ctx.globalAlpha=smooth(0,.27,reveal);ctx.drawImage(this.scene,0,0,this.size,this.size);ctx.restore()
     }
-    draw(target,u,count,seconds=5){
+    draw(target,u,count,seconds=5,sizeFactor=1){
+      sizeFactor=clamp(sizeFactor,.75,1.45);
       if(!this.ready()||u<=0)return;
       const N=this.size,{age,t,reveal,sweep}=this.timing(u,seconds);
       this.curtain(target,t,age);if(t>=1)this.meadow(target,reveal);
       this.airbornePowder(target,age,t,reveal,false);this.weather(target,age,t,reveal,false);
-      // One rounded, rigged 3D sheep replaces the live video. Other sheep
+      // One large photographic stuffed sheep replaces the live video. Other sheep
       // enter the meadow, fall from the sky, bounce, roll, or remain sprawled.
       if(t>=1){
         const sim=this.choreography(count,seconds),{poses}=sim.snapshot(reveal);
@@ -191,15 +213,15 @@
           leadPhase=leadAction==='idle'?sec*.68:leadAction==='sitdown'?clamp((reveal-.65)/.21):sec*.55;
         let leadDrawn=false;
         const lead=()=>{if(leadDrawn)return;leadDrawn=true;
-          this.lamb(target,leadX,leadGround,0,lerp(.33,.405,settling),.008*Math.sin(sec*3),false,leadAction,leadPhase,visible,1);
+          this.lamb(target,leadX,leadGround,0,lerp(.49,.59,settling)*sizeFactor,.008*Math.sin(sec*3),false,leadAction,leadPhase,visible,1);
         };
         for(const z of poses){
           if(z.ground>=leadGround)lead();
           if(z.powder>.01){
-            const puff=z.p.w*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
+            const puff=z.p.w*sizeFactor*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
             target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.26,puff*1.24,puff*.46);target.restore();
           }
-          this.lamb(target,z.x,z.ground,z.altitude,z.p.w,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest);
+          this.lamb(target,z.x,z.ground,z.altitude,z.p.w*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i);
         }
         lead();
       }

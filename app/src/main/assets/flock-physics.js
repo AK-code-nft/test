@@ -13,18 +13,18 @@
       const r=rng(17413+this.count),S=this.seconds;
       for(let i=0;i<this.count;i++){
         const lane=i%3,ground=[.64,.77,.91][lane]+(r()-.5)*.045,
-          w=[.135,.175,.218][lane]*(.9+r()*.24),
+          w=[.235,.310,.385][lane]*(.9+r()*.24),
           type=i%5===0||i%5===3?'drop':i%5===2?'hop':i%7===4?'trip':'run',
           dir=i%2===0?1:-1,order=i/Math.max(1,this.count-1),
           spawn=(.025+.67*order)*S+(.035*r()-.017)*Math.min(S,1),
-          duration=Math.max(.08,S-spawn),start=dir>0?-.15:1.15,
+          duration=Math.max(.08,S-spawn),start=dir>0?-.24:1.24,
           isEarly=i<Math.max(3,Math.floor(this.count*.34))&&type==='run',
           normalSpeed=(.36+r()*.16)*(lane===0?.89:lane===2?1.06:1),
-          speed=Math.max(normalSpeed,isEarly?1.34/Math.max(.18,duration-.075):.34/Math.max(.18,duration*.75)),
+          speed=Math.max(normalSpeed,isEarly?1.62/Math.max(.18,duration-.075):.48/Math.max(.18,duration*.75)),
           dropX=.12+.76*mod(.13+i*.618+r()*.12,1),
           fallTime=Math.min(.48+r()*.25,duration*.54),landTime=Math.min(.23,duration*.22),
           tumbleTime=Math.min(.58+r()*.19,duration*.38),
-          flops=i%4!==0,fallHeight=ground+.22+w*.4,
+          flops=i%3===0,fallHeight=ground+.22+w*.4,
           // Tripping runners first get well inside the camera view.
           tripAt=Math.max(.11,Math.min(duration*.58,.40/speed)),
           tripTime=Math.min(.66,duration*.38),
@@ -43,7 +43,7 @@
         let entered=false;
         for(let k=0;k<=this.steps;k++){
           const u=k/this.steps,z=this.at(p,u);if(!z)continue;
-          const centerY=z.ground-z.altitude-p.w*.42,dist=Math.hypot(z.x-.5,centerY-.5),inView=dist<.50+p.w*.30;
+          const centerY=z.ground-z.altitude-p.w*.48,dist=Math.hypot(z.x-.5,centerY-.5),inView=dist<.50+p.w*.40;
           if(inView&&!entered){entered=true;p.cue=u;p.x=clamp(z.x);p.y=clamp(centerY);this.stats.entries++}
           if(entered&&!inView&&p.type!=='drop'&&((p.dir===1&&z.x>1)||(p.dir===-1&&z.x<0))){p.exit=u;this.stats.exits++;break}
         }
@@ -85,7 +85,7 @@
         }
       }
       // Shadows stay at the real landing point; limbs are fully animated
-      // on the rig and drops can stop away from the crop, not in a pile.
+      // by the plush renderer and drops can stop away from the crop, not in a pile.
       return {p,x,ground,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase};
     }
     snapshot(progress){

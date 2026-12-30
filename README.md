@@ -42,3 +42,9 @@ codec, segmentation and snap tests on actual Android hardware.
   then `SC_RENDER_DIR=/tmp/snowcircle-rig python tools/pack_sheep.py` (Pillow and NumPy).
 
 - v2.8: plush toy makeover, with dense softly curled fleece fibers, padded hanging ears, fabric paws, an inset velvet face, small black bead eyes, stitched nose and smile, and a fluffy floppy Santa hat. All running, falling, rolling and resting clips are preserved. The guest has a compact running-only atlas for lower memory use.
+
+- v2.9: premium photographic plush toy cutouts with festive red caps and one
+  randomly chosen fancy-dress cameo, substantially larger foreground and hero
+  sheep, editable size control (75–145%), smooth continuous soft-toy bouncing,
+  squash, tipping, free-fall and rolling. Each toy keeps one photographic
+  identity throughout the motion; preview and export use the same timeline.
