@@ -46,3 +46,14 @@ E.drawPhoto(cg,photo,180,samples[1],1,z);
 const im=cg.getImageData(0,0,180,180).data;let holes=0;
 for(let y=0;y<180;y++)for(let x=0;x<180;x++)if(Math.hypot(x-90,y-90)<88&&im[(y*180+x)*4+3]<250)holes++;
 assert.equal(holes,0);console.log('Photo covers circular aperture; tracking tests ms',Math.round(performance.now()-start));
+const makeSubject=(dx,dy)=>{
+  const c=createCanvas(N,N),ctx=c.getContext('2d'),m=createCanvas(N,N),mc=m.getContext('2d');
+  ctx.fillStyle='#484a51';ctx.fillRect(0,0,N,N);
+  ctx.save();ctx.translate(N/2+dx,N/2+dy);ctx.beginPath();ctx.ellipse(0,0,35,48,0,0,Math.PI*2);ctx.clip();ctx.drawImage(base,-70,-96,140,192);ctx.restore();
+  mc.fillStyle='white';mc.beginPath();mc.ellipse(N/2+dx,N/2+dy,35,48,0,0,Math.PI*2);mc.fill();
+  const data=mc.getImageData(0,0,N,N).data;return {gray:E.grayFromRGBA(ctx.getImageData(0,0,N,N).data),mask:Uint8Array.from({length:N*N},(_,i)=>data[i*4+3])};
+};
+const a=makeSubject(0,0),b=makeSubject(7,-4);const shift=E.alignSubject(a.gray,b.gray,E.subjectMask(a.mask),N,.11);
+assert.ok(shift&&Math.abs(shift.dx-7)<1&&Math.abs(shift.dy+4)<1,'registered subject');console.log('Subject matte shift',shift);
+assert.equal(E.nearestMatte([{t:0},{t:.12},{t:.24}],.095).t,.12);assert.equal(E.nearestMatte([{t:0}],.5),null);
+const slight=E.refineMatte(Uint8Array.from([0,0,0,0,245,0,0,0,0]),3);assert.equal(slight[4],255);

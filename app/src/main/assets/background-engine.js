@@ -85,12 +85,13 @@
     const a=(u*x+v*y)/d,b=(v*x-u*y)/d;
     return {a,b,x:p.u-a*p.x+b*p.y,y:p.v-b*p.x-a*p.y};
   }
-  function fit(m,n){
+  function fit(m,n,subject=false){
     let x=0,y=0,u=0,v=0;
     for(const p of m){x+=p.x;y+=p.y;u+=p.u;v+=p.v}const k=m.length;x/=k;y/=k;u/=k;v/=k;
     let A=0,B=0,D=0;
     for(const p of m){const X=p.x-x,Y=p.y-y,U=p.u-u,V=p.v-v;A+=X*U+Y*V;B+=X*V-Y*U;D+=X*X+Y*Y}
-    const a=D>n*n*.04?A/D:1,b=D>n*n*.04?B/D:0;
+    const threshold=n*n*(subject?.008:.04);
+    const a=D>threshold?A/D:1,b=D>threshold?B/D:0;
     return {a,b,x:u-a*x+b*y,y:v-b*x-a*y};
   }
   function valid(m,dt,n){
@@ -101,16 +102,16 @@
     return s>Math.exp(-lim)&&s<Math.exp(lim)&&Math.abs(r)<lim&&Math.hypot(dx,dy)<n*.26;
   }
   function residual(m,p){return Math.hypot(m.a*p.x-m.b*p.y+m.x-p.u,m.b*p.x+m.a*p.y+m.y-p.v)}
-  function estimate(a,b,ma,mb,n,dt,previous){
+  function estimate(a,b,ma,mb,n,dt,previous,subject=false){
     if(!a||!b||dt<=0||dt>.7)return null;
-    const points=corners(a,ma,n),matches=[];
-    const radius=Math.round(clamp(8+dt*47,10,26));
+    const points=corners(a,ma,n).slice(0,subject?28:56),matches=[];
+    const radius=Math.round(subject?clamp(7+dt*40,8,19):clamp(8+dt*47,10,26));
     const ratio=previous?clamp(dt/previous.dt,.4,2):0;
     for(const p of points){
       const m=match(a,b,mb,p,n,radius,previous?previous.dx*ratio:0,previous?previous.dy*ratio:0);
       if(m)matches.push(m);
     }
-    if(matches.length<5)return null;
+    if(matches.length<(subject?4:5))return null;
     let best=null,quality=-1;
     function evaluate(model){
       if(!valid(model,dt,n))return;
@@ -127,11 +128,11 @@
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;let k=seed%count;if(k===j)k=(k+1)%count;
       evaluate(fromPair(matches[j],matches[k]));
     }
-    if(!best||best.inliers.length<Math.max(5,Math.ceil(matches.length*.45)))return null;
+    if(!best||best.inliers.length<Math.max(subject?4:5,Math.ceil(matches.length*(subject?.55:.45))))return null;
     // At least two image regions; a tiny moving patch is not a camera.
     const spread=best.inliers.reduce((a,p)=>[Math.min(a[0],p.x),Math.max(a[1],p.x),Math.min(a[2],p.y),Math.max(a[3],p.y)],[n,0,n,0]);
-    if(Math.hypot(spread[1]-spread[0],spread[3]-spread[2])<n*.39)return null;
-    let model=fit(best.inliers,n);
+    if(Math.hypot(spread[1]-spread[0],spread[3]-spread[2])<n*(subject?.17:.39))return null;
+    let model=fit(best.inliers,n,subject);
     if(!valid(model,dt,n))model=best.model;
     const c=(n-1)/2,dx=model.a*c-model.b*c+model.x-c,dy=model.b*c+model.a*c+model.y-c;
     let angle=Math.atan2(model.b,model.a),logScale=Math.log(Math.hypot(model.a,model.b));
@@ -186,7 +187,7 @@
     }
     // A very large turn has no off-photo information: limit motion rather than
     // extrapolate/crop to an unusably enlarged patch of the photograph.
-    return clamp(z,1,2.4);
+    return clamp(z,1,Math.max(1.58,zoom));
   }
   function drawPhoto(ctx,image,size,pose,strength,zoom){
     const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;
@@ -199,6 +200,37 @@
     ctx.save();ctx.translate(size*(.5+x),size*(.5+y));ctx.rotate(p.angle);ctx.scale(s,s);
     ctx.drawImage(image,-d.w*size/2,-d.h*size/2,d.w*size,d.h*size);ctx.restore();return true;
   }
-  const api={MotionTrack,grayFromRGBA,estimate,poseAt,overscan,drawPhoto,zero};
+  // Register the matte to the exact picture being composited. Unlike camera
+  // tracking, choose textured features from inside the person, not the room.
+  function subjectMask(mask){return Uint8Array.from(mask,v=>v>=215?0:255)}
+  function alignSubject(a,b,mask,n,dt){
+    if(!a||!b||!mask||Math.abs(dt)>.38||Math.abs(dt)<.012)return null;
+    const step=estimate(a,b,mask,new Uint8Array(n*n),n,Math.abs(dt),null,true);
+    if(!step||step.inliers<4||Math.abs(step.angle)>.16||Math.abs(step.logScale)>.17||Math.hypot(step.dx,step.dy)>n*.19)return null;
+    return step;
+  }
+  function nearestMatte(frames,t,maxGap=.30){
+    if(!frames?.length||!Number.isFinite(t))return null;
+    let l=0,r=frames.length-1;
+    while(r-l>1){const m=(l+r)>>1;if(frames[m].t<=t)l=m;else r=m}
+    const a=frames[l],b=frames[r],f=Math.abs(a.t-t)<=Math.abs(b.t-t)?a:b;
+    return Math.abs(f.t-t)<=maxGap?f:null;
+  }
+  // Suppress colour-contaminated fringe pixels without removing fine hair.
+  function refineMatte(raw,n){
+    const alpha=new Uint8Array(raw.length),out=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++){
+      const v=clamp((raw[i]/255-.29)/.58,0,1);
+      alpha[i]=Math.round(255*v*v*(3-2*v));
+    }
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const i=y*n+x,a=alpha[i];
+      if(!a||a===255||x===0||y===0||x===n-1||y===n-1){out[i]=a;continue}
+      const m=Math.min(alpha[i-1],alpha[i+1],alpha[i-n],alpha[i+n],a);
+      out[i]=Math.round(a*.78+m*.22);
+    }
+    return out;
+  }
+  const api={MotionTrack,grayFromRGBA,estimate,poseAt,overscan,drawPhoto,zero,subjectMask,alignSubject,nearestMatte,refineMatte};
   root.BackgroundEngine=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

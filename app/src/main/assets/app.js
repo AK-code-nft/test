@@ -9,7 +9,7 @@ let audioContext=null, importAudioNode=null, importAudioDestination=null, import
 let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, exportOnset=null, editorStartToken=0, editorStarting=false;
 let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
 let finalEnabled=false;
-let bgPhoto=null,bgPhotoURL=null,bgDrawable=null,bgPhotoRequest=0,bgRenderZoom=1.15,motionJob=null,motionPath=null,motionError='';
+let bgPhoto=null,bgPhotoURL=null,bgDrawable=null,bgPhotoRequest=0,bgRenderZoom=1.05,motionJob=null,motionPath=null,motionError='';
 
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
@@ -238,7 +238,44 @@ let segmentJob=null,lastMaskVideo=null,lastMaskTime=-1;
 // the source video URI intact for waveform and thumbnails.
 const foregroundLayer=document.createElement('canvas');foregroundLayer.width=foregroundLayer.height=SIZE;
 const foregroundCtx=foregroundLayer.getContext('2d');
-const TRACKSIZE=128;
+const TRACKSIZE=128,MATTESIZE=256;
+let motionMattes=[],liveMatte=null,drawnMatte=null,alignedTime=-1,alignedVideo=null;
+const matteCanvas=document.createElement('canvas'),alignedMask=document.createElement('canvas'),subjectCanvas=document.createElement('canvas');
+matteCanvas.width=matteCanvas.height=MATTESIZE;
+alignedMask.width=alignedMask.height=BGSIZE;
+subjectCanvas.width=subjectCanvas.height=TRACKSIZE;
+const matteCtx=matteCanvas.getContext('2d',{willReadFrequently:true}),alignedCtx=alignedMask.getContext('2d'),subjectCtx=subjectCanvas.getContext('2d',{willReadFrequently:true});
+const matteImage=matteCtx.createImageData(MATTESIZE,MATTESIZE);
+function grayOf(input){
+  subjectCtx.drawImage(input,0,0,TRACKSIZE,TRACKSIZE);
+  return BackgroundEngine.grayFromRGBA(subjectCtx.getImageData(0,0,TRACKSIZE,TRACKSIZE).data);
+}
+function getMatte(mask,t,gray){
+  const small=readTrackingMask(mask,matteCanvas,MATTESIZE),raw=readTrackingMask(mask,subjectCanvas,TRACKSIZE);
+  drawnMatte=null;
+  return {t,gray,inside:BackgroundEngine.subjectMask(raw),alpha:BackgroundEngine.refineMatte(small,MATTESIZE)};
+}
+function alignPhotoMask(video,mirror){
+  if(!bgPhoto||!video||video.readyState<2||video.seeking)return false;
+  const time=video.currentTime,f=BackgroundEngine.nearestMatte(motionMattes,time,.27)
+    ||(liveMatte?.video===video&&Math.abs(time-liveMatte.t)<=.36?liveMatte:null);
+  if(!f)return false;
+  if(drawnMatte===f&&alignedVideo===video&&Math.abs(alignedTime-time)<.008)return true;
+  if(drawnMatte!==f){
+    for(let i=0,j=0;i<f.alpha.length;i++,j+=4){matteImage.data[j]=matteImage.data[j+1]=matteImage.data[j+2]=255;matteImage.data[j+3]=f.alpha[i]}
+    matteCtx.putImageData(matteImage,0,0);drawnMatte=f;
+  }
+  let step=null;
+  if(Math.abs(time-f.t)>.012&&drawCropped(subjectCtx,video,TRACKSIZE,mirror)){
+    const gray=BackgroundEngine.grayFromRGBA(subjectCtx.getImageData(0,0,TRACKSIZE,TRACKSIZE).data);
+    step=BackgroundEngine.alignSubject(f.gray,gray,f.inside,TRACKSIZE,time-f.t);
+  }
+  alignedCtx.clearRect(0,0,BGSIZE,BGSIZE);
+  alignedCtx.save();
+  if(step){alignedCtx.translate(BGSIZE*(.5+step.dx/TRACKSIZE),BGSIZE*(.5+step.dy/TRACKSIZE));alignedCtx.rotate(step.angle);alignedCtx.scale(Math.exp(step.logScale),Math.exp(step.logScale));alignedCtx.drawImage(matteCanvas,-BGSIZE/2,-BGSIZE/2,BGSIZE,BGSIZE)}
+  else alignedCtx.drawImage(matteCanvas,0,0,BGSIZE,BGSIZE);
+  alignedCtx.restore();alignedVideo=video;alignedTime=time;lastMaskVideo=video;return true;
+}
 function bgHasMotion(){return $('bgMotion').checked&&mode==='import'}
 function bgStrength(){return bgHasMotion()?Number($('bgMotionStrength').value)/100:0}
 function recalcBgZoom(){
@@ -247,7 +284,7 @@ function recalcBgZoom(){
 }
 function prepareBgDrawable(){
   if(!bgPhoto)return;
-  const w=bgPhoto.naturalWidth,h=bgPhoto.naturalHeight,k=Math.min(1,1600/Math.max(w,h));
+  const w=bgPhoto.naturalWidth,h=bgPhoto.naturalHeight,k=Math.min(1,2400/Math.max(w,h));
   const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
   const g=c.getContext('2d');g.drawImage(bgPhoto,0,0,c.width,c.height);
   const blur=Number($('bgBlur').value);
@@ -264,7 +301,7 @@ function compositePhoto(target,video,mirror,t){
   foregroundCtx.clearRect(0,0,SIZE,SIZE);
   if(!drawCropped(foregroundCtx,video,SIZE,mirror))return false;
   foregroundCtx.save();foregroundCtx.globalCompositeOperation='destination-in';
-  foregroundCtx.drawImage(segMask,0,0,SIZE,SIZE);foregroundCtx.restore();
+  foregroundCtx.drawImage(alignedMask,0,0,SIZE,SIZE);foregroundCtx.restore();
   if(!paintPhoto(target,t))return false;
   target.drawImage(foregroundLayer,0,0);return true;
 }
@@ -280,7 +317,7 @@ function updateBgUI(){
   if(state==='ready'&&mode==='import')start.disabled=!canExport();
   if(!has)return;
   let m='';
-  if(working)m='Анализ движения камеры… '+Math.round(motionJob.progress*100)+'%';
+  if(working)m='Контуры и движение камеры… '+Math.round(motionJob.progress*100)+'%';
   else if(!$('bgMotion').checked)m='Фон неподвижен.';
   else if(mode!=='import')m='Движение определяется после записи или импорта видео.';
   else if(motionError)m=motionError;
@@ -291,28 +328,28 @@ function updateBgUI(){
 }
 function stopMotionAnalysis(clear=true){
   if(motionJob){motionJob.cancelled=true;try{motionJob.video?.pause()}catch{}motionJob=null}
-  if(clear){motionPath=null;motionError=''}
+  if(clear){motionPath=null;motionError='';motionMattes=[];liveMatte=null;drawnMatte=null;alignedTime=-1;alignedVideo=null}
   recalcBgZoom();updateBgUI();
 }
-function readTrackingMask(mask,c){
-  const g=c.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,TRACKSIZE,TRACKSIZE);g.drawImage(mask,0,0,TRACKSIZE,TRACKSIZE);
-  const p=g.getImageData(0,0,TRACKSIZE,TRACKSIZE).data,out=new Uint8Array(TRACKSIZE*TRACKSIZE);
+function readTrackingMask(mask,c,n=TRACKSIZE){
+  const g=c.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,n,n);g.drawImage(mask,0,0,n,n);
+  const p=g.getImageData(0,0,n,n).data,out=new Uint8Array(n*n);
   let min=255,max=0;for(let i=3;i<p.length;i+=16){min=Math.min(min,p[i]);max=Math.max(max,p[i])}
   const alpha=max-min>20;
   for(let i=0,j=0;i<p.length;i+=4,j++)out[j]=alpha?p[i+3]:Math.max(p[i],p[i+1],p[i+2]);
   return out;
 }
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
-async function getTrackingMask(input,maskCanvas,job){
+async function getTrackingMask(input,maskCanvas,job,t,gray){
   if(!segmenter||segmentFailed)return null;
   let wait=0;while(segmentBusy&&!job.cancelled&&wait<250){wait++;await nap(12)}
   if(segmentBusy||job.cancelled||segmentFailed)return null;
-  const task={kind:'motion',request:job.request,job,mask:null,canvas:maskCanvas};
+  const task={kind:'motion',request:job.request,job,mask:null,matte:null,canvas:maskCanvas,t,gray};
   segmentJob=task;segmentBusy=true;
   let timer=null;
   try{
     await Promise.race([segmenter.send({image:input}),new Promise((_,j)=>{timer=setTimeout(()=>j(Error('mask timeout')),12000)})]);
-    return task.mask;
+    return task;
   }catch(e){segmentFailed=true;segmentedMaskReady=false;return null}
   finally{clearTimeout(timer);segmentBusy=false;if(segmentJob===task)segmentJob=null}
 }
@@ -325,8 +362,8 @@ function waitScanFrame(video){
   })
 }
 async function analyseMotion(){
-  if(!bgPhoto||!bgHasMotion()||!importURL||state!=='ready')return;
-  if(motionPath&&motionPath.count>=2&&!motionError){recalcBgZoom();updateBgUI();return}
+  if(!bgPhoto||!importURL||state!=='ready')return;
+  if(motionPath&&motionMattes.length>=2&&!motionError){recalcBgZoom();updateBgUI();return}
   stopMotionAnalysis(true);
   stopEditor();initSegmentation();
   const job={request:requestedVideo,cancelled:false,progress:0,video:null};motionJob=job;
@@ -337,17 +374,17 @@ async function analyseMotion(){
   const input=document.createElement('canvas'),mc=document.createElement('canvas'),modelInput=document.createElement('canvas');
   input.width=input.height=mc.width=mc.height=TRACKSIZE;modelInput.width=modelInput.height=BGSIZE;
   const modelCtx=modelInput.getContext('2d'),g=input.getContext('2d',{willReadFrequently:true}),track=new BackgroundEngine.MotionTrack(TRACKSIZE),len=captureLimit/1000;
-  let last=-1,rate=2.3,stalled=0,previousClock=-1;
+  const mattes=[];let last=-1,rate=1.35,stalled=0,previousClock=-1;
   async function sample(t){
     if(job.cancelled||scan.readyState<2||scan.seeking||t<=last+.074)return false;
-    if(!drawCropped(g,scan,TRACKSIZE,false))return false;
+    if(!drawCropped(modelCtx,scan,BGSIZE,false))return false;
+    g.drawImage(modelInput,0,0,TRACKSIZE,TRACKSIZE);
     const pixels=BackgroundEngine.grayFromRGBA(g.getImageData(0,0,TRACKSIZE,TRACKSIZE).data);
-    drawCropped(modelCtx,scan,BGSIZE,false);
-    const started=performance.now(),mask=await getTrackingMask(modelInput,mc,job);
+    const started=performance.now(),result=await getTrackingMask(modelInput,mc,job,t,pixels);
     if(job.cancelled||job.request!==requestedVideo)return false;
-    track.add(t,pixels,mask);last=t;
+    track.add(t,pixels,result?.mask);if(result?.matte)mattes.push(result.matte);last=t;
     const spent=(performance.now()-started)/1000;
-    if(spent>0.025){rate=rate*.70+clamp(.17/Math.max(.042,spent),.75,2.5)*.30;scan.playbackRate=rate}
+    if(spent>0.025){rate=rate*.70+clamp(.105/Math.max(.042,spent),.55,1.65)*.30;scan.playbackRate=rate}
     job.progress=clamp(t/Math.max(.05,len));updateBgUI();return true;
   }
   try{
@@ -364,11 +401,11 @@ async function analyseMotion(){
     }
     if(!job.cancelled&&job.request===requestedVideo){
       const end=Math.min(len,scan.currentTime);if(end>last+.04)await sample(end);
-      motionPath=track.finish();
+      motionPath=track.finish();motionMattes=mattes;
       if(motionPath.count<2)motionError='Недостаточно кадров для отслеживания; фон неподвижен.';
     }
   }catch(e){
-    if(!job.cancelled){motionPath=track.finish();motionError='Не удалось закончить анализ. Движение ограничено доступными кадрами.'}
+    if(!job.cancelled){motionPath=track.finish();motionMattes=mattes;motionError='Не удалось закончить анализ. Движение ограничено доступными кадрами.'}
   }finally{
     try{scan.pause();scan.removeAttribute('src');scan.load();scan.remove()}catch{}
     if(motionJob===job){motionJob=null;segmentedMaskReady=false;lastMaskTime=-1;recalcBgZoom();updateBgUI();syncTimeline()}
@@ -383,24 +420,24 @@ async function loadBgPhoto(file){
     if(!img.naturalWidth||!img.naturalHeight)throw Error('image');
     if(bgPhotoURL)URL.revokeObjectURL(bgPhotoURL);bgPhotoURL=url;bgPhoto=img;$('bgThumbnail').src=url;
     prepareBgDrawable();selectTab('bg');updateBgUI();initSegmentation();
-    if(bgHasMotion())analyseMotion();else{stopMotionAnalysis(false);updateBgUI()}
+    analyseMotion();
   }catch(e){URL.revokeObjectURL(url);message('Не удалось открыть фото. Попробуй JPG или PNG.',true)}
 }
 function removeBgPhoto(){
   ++bgPhotoRequest;stopMotionAnalysis(false);if(bgPhotoURL)URL.revokeObjectURL(bgPhotoURL);
-  bgPhotoURL=null;bgPhoto=bgDrawable=null;$('bgThumbnail').removeAttribute('src');updateBgUI();syncTimeline();
+  bgPhotoURL=null;bgPhoto=bgDrawable=null;segmentedMaskReady=false;lastMaskVideo=null;lastMaskTime=-1;$('bgThumbnail').removeAttribute('src');updateBgUI();syncTimeline();
 }
 $('chooseBg').addEventListener('click',()=>$('bgPhotoFile').click());
 $('bgPhotoFile').addEventListener('change',e=>{const f=e.target.files?.[0];e.target.value='';if(f)loadBgPhoto(f)});
 $('removeBg').addEventListener('click',removeBgPhoto);
-$('bgMotion').addEventListener('change',()=>{if(bgHasMotion())analyseMotion();else stopMotionAnalysis(false);recalcBgZoom();updateBgUI()});
+$('bgMotion').addEventListener('change',()=>{if(!motionJob)analyseMotion();recalcBgZoom();updateBgUI()});
 for(const id of ['bgMotionStrength','bgZoom'])$(id).addEventListener('input',()=>{recalcBgZoom();updateBgUI()});
 $('bgBlur').addEventListener('input',()=>{prepareBgDrawable();updateBgUI()});
 async function waitBackgroundMask(video,mirror){
   if(!bgPhoto)return true;
   const end=performance.now()+12000;
   while(performance.now()<end&&!segmentFailed){
-    if(segmentedMaskReady&&lastMaskVideo===video)return true;
+    if(alignPhotoMask(video,mirror)){segmentedMaskReady=true;return true}
     updateSegmentation(video,mirror,performance.now());await nap(35);
   }
   return false;
@@ -430,19 +467,20 @@ function initSegmentation(){
     segmenter.onResults(r=>{
       if(!r.segmentationMask||!segmentJob||segmentJob.request!==requestedVideo)return;
       if(segmentJob.kind==='motion'){
-        if(!segmentJob.job.cancelled)try{segmentJob.mask=readTrackingMask(r.segmentationMask,segmentJob.canvas)}catch{}
+        if(!segmentJob.job.cancelled)try{segmentJob.mask=readTrackingMask(r.segmentationMask,segmentJob.canvas);segmentJob.matte=getMatte(r.segmentationMask,segmentJob.t,segmentJob.gray)}catch{}
         return;
       }
       if(mode==='import'&&(segmentJob.video!==imported||Math.abs(imported.currentTime-segmentJob.time)>.60))return;
-      try{segmentedMaskReady=normalizeMask(r.segmentationMask)}catch(e){segmentFailed=true;segmentedMaskReady=false}
+      try{if(bgPhoto&&segmentJob.gray){liveMatte={...getMatte(r.segmentationMask,segmentJob.time,segmentJob.gray),video:segmentJob.video};segmentedMaskReady=true}else segmentedMaskReady=normalizeMask(r.segmentationMask)}catch(e){segmentFailed=true;segmentedMaskReady=false}
     });
   }catch(e){segmentFailed=true;segmenter=null}
 }
 function updateSegmentation(video,mirror,now){
   if(motionJob||!segmenter||segmentFailed||segmentBusy||now-segmentLast<(bgPhoto?55:90)||!video||video.readyState<2||video.seeking)return;
-  if(video.paused&&segmentedMaskReady&&lastMaskVideo===video&&Math.abs(video.currentTime-lastMaskTime)<.008)return;
+  if(bgPhoto&&BackgroundEngine.nearestMatte(motionMattes,video.currentTime,.27))return;
+  if(video.paused&&segmentedMaskReady&&lastMaskVideo===video&&Math.abs(video.currentTime-lastMaskTime)<.008&&(!bgPhoto||liveMatte?.video===video))return;
   segmentLast=now;segInputCtx.clearRect(0,0,BGSIZE,BGSIZE);if(!drawCropped(segInputCtx,video,BGSIZE,mirror))return;
-  segmentBusy=true;segmentJob={request:requestedVideo,time:video.currentTime,video};lastMaskVideo=video;lastMaskTime=video.currentTime;
+  segmentBusy=true;segmentJob={request:requestedVideo,time:video.currentTime,video,gray:bgPhoto?grayOf(segInput):null};lastMaskVideo=video;lastMaskTime=video.currentTime;
   segmenter.send({image:segInput}).catch(()=>{segmentFailed=true;segmentedMaskReady=false}).finally(()=>{segmentBusy=false});
 }
 function activateSnow(manual=false){
@@ -528,13 +566,14 @@ function draw(now){
   else if(state==='ready'&&mode==='import'&&onsetTime()!==null)snowAge=sourceSec-onsetTime();
   else if(previewEnabled)snowAge=(now-previewSnowStart)/1000;
   const foreground=Number(density.value)/100,rear=Number(background.value)/100;
-  const hasMask=drawn&&segmentedMaskReady;
+  const hasMask=drawn&&(bgPhoto&&!finalCovered?alignPhotoMask(activeVideo,mirror):segmentedMaskReady);
+  if(bgPhoto&&!finalCovered&&hasMask)segmentedMaskReady=true;
   const finalU=drawn&&mode==='import'&&(state==='ready'||state==='recording')?finalProgress(sourceSec):0;
   // The finale gradually covers the circle with moving snow, then reveals toys.
   // Leave the original snowfall/segmentation untouched before the finale.
   if(drawn&&bgPhoto&&hasMask&&!finalCovered)compositePhoto(ctx,activeVideo,mirror,sourceSec);
   if(snowAge!==null&&snowAge>0&&hasMask&&!finalCovered)
-    snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
+    snowEngine.behind(ctx,bgPhoto?alignedMask:segMask,snowAge,rear,rampSeconds());
   if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds(),Number($('sheepSize').value)/100,bgPhoto&&$('bgInFinal').checked?(g=>paintPhoto(g,sourceSec)):null);
   if(snowAge!==null&&snowAge>0&&!finalCovered)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
@@ -664,7 +703,7 @@ async function loadImport(selected){
     captureLimit=Math.min(MAX_MS,importDuration*1000);
     configureTimeline();setState('ready');fitFilm(0);syncTimeline();requestAnimationFrame(()=>fitFilm(previewVideo.currentTime));startAudioScan();
     message(importDuration>60?'Обработаются первые 60 секунд.':'Выбери момент запуска.');
-    if(bgPhoto){updateBgUI();if(bgHasMotion())analyseMotion()}
+    if(bgPhoto){updateBgUI();analyseMotion()}
   }catch(e){if(req!==requestedVideo)return;unloadImport();mode=null;setState('idle');message('Не удалось открыть этот видеофайл. Попробуй короткое MP4 из галереи.',true)}
 }
 function chooseRecorder(stream){

@@ -62,10 +62,21 @@
       // lane with a full passage across the aperture during the final scene.
       const passing=items.filter(p=>p.type==='run'&&p.cue>=0&&p.cue<=.72&&p.exit!==null&&p.exit<=.985);
       const near=passing.filter(p=>p.lane!==0);
+      const earlyNear=near.filter(p=>p.cue<=.52&&p.exit<=.89);
       const fallback=items.filter(p=>p.type==='run'&&p.cue<=.65);
       const runners=items.filter(p=>p.type==='run');
-      const candidates=near.length?near:passing.length?passing:fallback.length?fallback:runners.length?runners:items;
+      const candidates=earlyNear.length?earlyNear:near.length?near:passing.length?passing:fallback.length?fallback:runners.length?runners:items;
       return candidates[Math.min(candidates.length-1,Math.floor(this.costumeSeed*candidates.length))].i;
+    }
+    // Only the guest takes a slightly slower pass in the near lane. The
+    // continuous time warp adds up to 0.48 seconds, never a frozen pose.
+    guestPose(sim,index,reveal){
+      const p=sim.items[index];if(!p)return null;
+      const span=Math.max(.15,(p.exit??Math.min(1,p.cue+.65))-p.cue);
+      const delay=Math.min(.48/sim.seconds,span*.24)*(smooth(p.cue,p.cue+span*.85,reveal));
+      const z=sim.at(p,Math.max(0,reveal-delay));
+      if(!z||z.x<-.45||z.x>1.45)return null;
+      return {...z,ground:Math.max(.90,z.ground),p:{...p,w:Math.max(.345,p.w)}};
     }
     // The transition lasts about 1.35 seconds with the default five-second
     // ending, leaving time for the sheep. Short endings scale proportionally.
@@ -208,6 +219,7 @@
       if(t>=1){
         const sim=this.choreography(count,seconds),{poses}=sim.snapshot(reveal);
         const guest=this.costumeIndex(count,seconds),sec=Math.max(0,age-sweep);
+        const guestPose=this.guestPose(sim,guest,reveal);
         const q=clamp(reveal/.20),visible=smooth(0,.65,q),settling=smooth(0,.9,q);
         const leadX=.46+.01*Math.sin(sec*1.7),leadGround=.835,
           leadAction=reveal<.65?'idle':reveal<.86?'sitdown':'sit',
@@ -217,6 +229,7 @@
           this.lamb(target,leadX,leadGround,0,lerp(.49,.59,settling)*sizeFactor,.008*Math.sin(sec*3),false,leadAction,leadPhase,visible,1);
         };
         for(const z of poses){
+          if(z.p.i===guest)continue;
           if(z.ground>=leadGround)lead();
           if(z.powder>.01){
             const puff=z.p.w*sizeFactor*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
@@ -225,6 +238,7 @@
           this.lamb(target,z.x,z.ground,z.altitude,z.p.w*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i);
         }
         lead();
+        if(guestPose){const z=guestPose;this.lamb(target,z.x,z.ground,z.altitude,z.p.w*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,true,z.p.i)}
       }
       this.airbornePowder(target,age,t,reveal,true);this.weather(target,age,t,reveal,true)
     }

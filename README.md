@@ -60,3 +60,7 @@ codec, segmentation and snap tests on actual Android hardware.
   zoom, movement strength, original-background return and photo in sheep finale.
   A still photo does not contain unseen viewpoints or actual 3-D depth; pans are
   bounded by the photo and textureless/occluded footage may not track.
+
+### 2.12
+- Cache time-stamped segmentation mattes during the local video scan; use nearest frames and track the person's texture to align the matte with the current source picture in preview/export. Clean soft edge pixels; use a gentler default crop/blur and limit automatic background magnification.
+- Single chain-accessory guest uses the near lane and a continuous slightly slower pass (up to 0.48 s extra); other sheep keep their existing choreography.
