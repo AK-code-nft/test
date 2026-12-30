@@ -26,7 +26,7 @@
           roll=r(),type=guest?'drop':i===1?'drop':i===2?'hop':roll<.47?'drop':roll<.64?'hop':roll<.81?'trip':'run',
           dir=r()<.72?dominant:-dominant,
           wave=r(),phaseAt=wave<.36?.04+r()*.25:wave<.74?.30+r()*.24:.54+r()*.23,
-          guestLife=Math.min(2.72,S*.91),
+          guestLife=Math.min(3.0,S*.92),
           birth=guest?(Math.max(0,S-guestLife)*(.37+r()*.30)/S):i===1?.015+r()*.12:i===2?.12+r()*.13:phaseAt,
           spawn=birth*S,
           duration=Math.max(.08,S-spawn),start=dir>0?-.22-r()*.10:1.22+r()*.10,
@@ -50,11 +50,11 @@
         // middle depth (not an overlay), roll once, then leave outward behind
         // the nearer toys. Give it a modest size advantage, never hero scale.
         if(guest){
-          const side=this.leadX>.5?-1:1,landing=side<0?.315+r()*.055:.63+r()*.055;
+          const side=this.leadX>.5?-1:1,landing=side<0?.345+r()*.065:.59+r()*.065;
           Object.assign(p,{guest:true,guestLife,dir:side,flip:side<0,lane:1,
             w:.395+r()*.015,ground:.77+r()*.018,dropX:landing,
-            fallHeight:1.04+r()*.08,fallTime:guestLife*.30,landTime:guestLife*.095,
-            tumbleTime:guestLife*.24,dropRoll:.16+r()*.045,flops:false,bounce:.045,
+            fallHeight:1.04+r()*.08,fallTime:guestLife*.25,landTime:guestLife*.08,
+            holdTime:guestLife*.17,tumbleTime:guestLife*.20,dropRoll:.16+r()*.045,flops:false,bounce:.045,
             drift:.10,tilt:.30});
         }
         this.items.push(p);this.stats[type==='drop'?'topEntries':'sideEntries']++;
@@ -79,17 +79,38 @@
     at(p,u){
       let t=(clamp(u)-p.spawn)*this.seconds;if(t<0||(p.guest&&t>p.guestLife))return null;
       const {w,dir,type}=p;let ground=p.ground;
-      let x=p.start,altitude=0,angle=0,sy=1,action='run',phase=this.runPhase(p,t),landed=false,powder=0;
-      if(type==='drop'){
+      let x=p.start,altitude=0,angle=0,sy=1,action='run',phase=this.runPhase(p,t),landed=false,powder=0,highlight=false;
+      if(p.guest){
+        // A brief, readable punchline. The toy lands in front of the flock,
+        // rocks on its paws for half a second, tumbles away into the middle
+        // depth and leaves sideways. Only this bounded entrance is above all
+        // other toys; there is no persistent foreground overlay.
+        const F=Math.max(.025,p.fallTime),L=Math.max(.025,p.landTime),H=Math.max(.025,p.holdTime),R=Math.max(.025,p.tumbleTime),
+          frontGround=.895,mid=p.ground,holdX=p.dropX+dir*.025,rollX=holdX+dir*p.dropRoll;
+        highlight=t<F+L+H+R*.26;
+        if(t<F){
+          const q=clamp(t/F);
+          ground=frontGround;x=p.dropX-dir*.11*(1-q);altitude=p.fallHeight*(1-q*q);
+          action='fall';phase=mod(t*1.7+p.phase,1);angle=.30*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
+        }else if(t<F+L){
+          const q=clamp((t-F)/L);ground=frontGround;x=lerp(p.dropX,holdX,q);
+          altitude=p.bounce*Math.sin(Math.PI*q);action='land';phase=q;landed=true;powder=(1-q)*.8;
+        }else if(t<F+L+H){
+          const q=clamp((t-F-L)/H);ground=frontGround;x=holdX+dir*.012*Math.sin(Math.PI*q);
+          action='idle';phase=q*.8+p.phase;landed=true;
+        }else if(t<F+L+H+R){
+          const q=clamp((t-F-L-H)/R);ground=lerp(frontGround,mid,smooth(.05,.70,q));x=lerp(holdX,rollX,smooth(0,1,q));
+          action='roll';phase=q;landed=true;powder=.23*Math.sin(Math.PI*q);
+        }else{
+          const q=clamp((t-F-L-H-R)/Math.max(.035,p.guestLife-F-L-H-R));
+          ground=lerp(mid,.66,smooth(0,1,q));x=lerp(rollX,dir<0?-.28:1.28,q*q*(2-q));action='run';phase=mod((t-F-L-H-R)*3.1+p.phase,1);
+        }
+      }else if(type==='drop'){
         const F=Math.max(.03,p.fallTime),L=Math.max(.03,p.landTime),R=Math.max(.04,p.tumbleTime),
           drift=(.05+Math.abs(p.drift))*dir;
         if(t<F){
           const q=clamp(t/F);x=p.dropX-drift*(1-q);altitude=p.fallHeight*(1-q*q);
           action='fall';phase=mod(t*1.6+p.phase,1);angle=p.tilt*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
-          // During the brief airborne entrance only, the guest crosses the
-          // front row. It then settles back into the middle depth before
-          // contacting the snow, so the surprise is legible but not dominant.
-          if(p.guest)ground+=.13*(1-smooth(.70,1,q));
         }else if(t<F+L){
           const q=clamp((t-F)/L);x=p.dropX+dir*.025*q;altitude=p.bounce*Math.sin(Math.PI*q);
           action='land';phase=q;landed=true;powder=(1-q)*.8;
@@ -99,15 +120,6 @@
         }else{
           const q=t-F-L-R;x=p.dropX+dir*(.025+(p.flops?p.restRoll:p.dropRoll));
           if(p.flops){action='flop';phase=1-.12*(.5-.5*Math.cos(q*4.3));}
-          else if(p.guest){
-            const duration=Math.max(.04,p.guestLife-F-L-R),v=clamp(q/duration);
-            const end=dir<0?-.28:1.28;
-            // Exit through space behind the front row; accelerate smoothly
-            // instead of teleporting or vanishing after the tumble.
-            x=lerp(x,end,v*v*(2-v));
-            ground=lerp(p.ground,.66,smooth(0,1,v));
-            action='run';phase=mod(q*3.1+p.phase,1);
-          }
           else{x+=dir*Math.max(0,q-.13)*p.speed*.77;action='run';phase=this.runPhase(p,q);}
         }
       }else if(type==='trip'){
@@ -131,7 +143,7 @@
       const renderW=w*(1+(ground-p.ground)*.85);
       // Shadows stay at the real landing point; limbs are fully animated
       // by the plush renderer and drops can stop away from the crop, not in a pile.
-      return {p,x,ground,renderW,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase};
+      return {p,x,ground,renderW,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase,highlight};
     }
     snapshot(progress){
       const poses=[];

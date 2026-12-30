@@ -209,15 +209,21 @@
         const lead=()=>{if(leadDrawn)return;leadDrawn=true;
           this.lamb(target,leadX,leadGround,0,lerp(.49,.59,settling)*sizeFactor,.008*Math.sin(sec*3),false,leadAction,leadPhase,visible,1);
         };
-        for(const z of poses){
-          if(z.ground>=leadGround)lead();
+        const paintToy=z=>{
           if(z.powder>.01){
             const puff=(z.renderW||z.p.w)*sizeFactor*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
             target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.26,puff*1.24,puff*.46);target.restore();
           }
           this.lamb(target,z.x,z.ground,z.altitude,(z.renderW||z.p.w)*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i);
+        };
+        let punchline=null;
+        for(const z of poses){
+          if(z.p.i===guest&&z.highlight){punchline=z;continue}
+          if(z.ground>=leadGround)lead();
+          paintToy(z);
         }
         lead();
+        if(punchline)paintToy(punchline);
       }
       this.airbornePowder(target,age,t,reveal,true);this.weather(target,age,t,reveal,true)
     }

@@ -72,3 +72,6 @@ codec, segmentation and snap tests on actual Android hardware.
 ### 2.14
 - The black-hatted special guest is now an Easter egg, not a foreground overlay: briefly crosses the front row while airborne, drops into middle depth, bounces, rolls, then runs beyond the side of the shot, naturally occluded by nearer sheep.
 - One slightly larger guest, never larger than the lead. Same deterministic trajectory drives the arrival sound and renders identically during seeks and export.
+
+### 2.15
+- Make the special guest visibly foregrounded only for a bounded punchline: fall, bounce, briefly rock on its paws, then roll into normal depth and leave. The highlighted portion is explicitly rendered above the flock; the later animation uses ordinary depth sorting.
