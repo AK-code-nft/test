@@ -195,9 +195,9 @@ window.addEventListener('resize',()=>{if(state==='ready'&&mode==='import'){frame
 function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
 
 const snowEngine=new SnowEngine(SIZE);
-const sheepSprite=new Image();sheepSprite.src='lamb-atlas.webp';
+const sheepSprite=new Image();sheepSprite.src='lamb-motion.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
-const costumeSprite=new Image();costumeSprite.src='lamb-leather.webp';sheepEngine.altSprite=costumeSprite;
+const costumeSprite=new Image();costumeSprite.src='lamb-leather-motion.webp';sheepEngine.altSprite=costumeSprite;
 const winterField=new Image();winterField.src='winter-field.webp';sheepEngine.scene=winterField;
 const soundEngine=new SoundEngine();
 function getAudioContext(){

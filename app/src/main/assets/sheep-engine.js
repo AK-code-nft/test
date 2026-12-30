@@ -51,7 +51,7 @@
       this.noiseFields=[{n:9,values:Float32Array.from({length:81},()=>r()*2-1)},
                         {n:23,values:Float32Array.from({length:529},()=>r()*2-1)}];
       this.clouds=Array.from({length:23},()=>({x:r(),y:r(),phase:r()*6.28,scale:.32+r()*.48,speed:.5+r()*.7,opacity:.2+r()*.22}));
-      this.layouts=new Map();
+      this.layouts=new Map();this.poseTracks=new WeakMap();
     }
     reset(){}
     newCostumeSeed(){this.costumeSeed=Math.random()}
@@ -146,20 +146,92 @@
       return this.layouts.get(key);
     }
     layout(count,seconds=5){return this.choreography(count,seconds).items}
+    // Pose transitions are computed from the exact simulation clock once.
+    // Avoid a discontinuous frame change at every step, takeoff, or landing.
+    makeTrack(raw,dt){
+      const spans=[];
+      for(let k=0;k<raw.length;k++){
+        const id=raw[k];if(id<0)continue;
+        const last=spans[spans.length-1];
+        if(last&&last.id===id)last.end=k;
+        else spans.push({id,start:k,end:k});
+      }
+      // A sub-frame collision impulse must not force a one-frame pose flash.
+      for(let i=1;i<spans.length-1;){
+        if((spans[i].end-spans[i].start+1)*dt<.045){
+          spans[i-1].end=spans[i].end;spans.splice(i,1);
+          if(spans[i-1].id===spans[i].id){spans[i-1].end=spans[i].end;spans.splice(i,1)}
+        }else i++;
+      }
+      const transitions=[];
+      for(let i=1;i<spans.length;i++){
+        const a=spans[i-1],b=spans[i],boundary=(a.end+b.start)*.5;
+        const lo=Math.max((a.start+a.end)*.5,boundary-.085/dt),
+          hi=Math.min((b.start+b.end)*.5,boundary+.085/dt);
+        transitions.push({a:a.id,b:b.id,lo,hi});
+      }
+      return {first:spans[0]?.id??8,transitions};
+    }
+    sampleTrack(track,t){
+      const ts=track.transitions;let lo=0,hi=ts.length;
+      while(lo<hi){const m=(lo+hi)>>1;if(ts[m].hi<t)lo=m+1;else hi=m}
+      if(lo===ts.length)return {a:ts.length?ts[ts.length-1].b:track.first,b:null,q:0};
+      const z=ts[lo];
+      if(t<=z.lo)return {a:z.a,b:null,q:0};
+      return {a:z.a,b:z.b,q:smooth(z.lo,Math.max(z.lo+.00001,z.hi),t)};
+    }
+    buildPoseTracks(sim){
+      if(this.poseTracks.has(sim))return this.poseTracks.get(sim);
+      const tracks=[];
+      for(const p of sim.items){
+        const raw=new Int8Array(sim.steps+1).fill(-1);
+        for(let k=0;k<=sim.steps;k++){
+          const i=k*sim.stride+p.i*8,F=sim.frames;
+          if(!Number.isFinite(F[i]))continue;
+          raw[k]=this.smallPose({altitude:F[i+2],sy:1-F[i+4],gait:F[i+5],vz:F[i+6],landed:F[i+7]>.5});
+        }
+        tracks.push(this.makeTrack(raw,sim.dt));
+      }
+      this.poseTracks.set(sim,tracks);return tracks;
+    }
+    leadTrack(sim){
+      if(sim.leadPoseTrack)return sim.leadPoseTrack;
+      const raw=new Int8Array(sim.steps+1);
+      for(let k=0;k<=sim.steps;k++){
+        const u=k/sim.steps,sec=k*sim.dt;
+        // The large foreground lamb no longer snaps from a frontal stance
+        // to a profile run. It turns first and faces the viewer again at rest.
+        raw[k]=u<.57?[0,2,0,2][Math.floor(sec*1.65)%4]:
+          u<.635?2:u<.68?8:u<.89?[3,8,5,8][Math.floor(sec*7)%4]:
+          u<.94?8:2;
+      }
+      return sim.leadPoseTrack=this.makeTrack(raw,sim.dt);
+    }
+    motionFrame(pose){
+      const data=root.LambMotion||(typeof require!=='undefined'?require('./lamb-motion.js'):null);
+      if(!data)return null;
+      const {a,b,q}=typeof pose==='number'?{a:pose,b:null,q:0}:pose;
+      let index=a;
+      if(b!==null&&a!==b){
+        const key=Math.min(a,b)+'-'+Math.max(a,b),seq=data.pairs[key];
+        if(seq)index=seq[Math.round((a<b?q:1-q)*(seq.length-1))];
+        else index=q<.5?a:b;
+      }
+      return {index,data};
+    }
     lamb(ctx,x,ground,altitude,w,angle,flip,pose,opacity=1,scaleY=1,special=false){
       if(opacity<=0||w<=0)return;
-      const alt=special&&this.altSprite;
-      const poses=alt?(root.LambLeatherPoses||(typeof require!=='undefined'?require('./lamb-leather-poses.js'):null)):(root.LambPoses||(typeof require!=='undefined'?require('./lamb-poses.js'):null));
-      const f=poses?.[pose];if(!f)return;
-      const N=this.size,scale=w*N/390*(f.scale||1),ww=f.w*scale,hh=f.h*scale,base=f.baseline*scale;
+      const alt=special&&this.altSprite,N=this.size;
+      const motion=this.motionFrame(pose);
+      if(!motion)return;
+      const {index,data}=motion,cell=data.cell,scale=w*N/390/data.unit,ww=cell*scale,hh=cell*scale,base=data.base*scale;
       const px=x*N,gy=ground*N,foot=gy-altitude*N;
-      // Real ground-relative shadows remain on the meadow when a lamb jumps.
       const shade=w*N*(.84+clamp(altitude,0,.4)*.50);
       ctx.save();ctx.globalAlpha=clamp(opacity)*lerp(.60,.17,clamp(altitude/.43));
       ctx.drawImage(this.shadow,px-shade*.5,gy-6,shade,Math.max(4,w*N*.19));ctx.restore();
-      ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-base*.51);
+      ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-base*.51*scaleY);
       ctx.rotate(angle);ctx.scale((flip?-1:1)*(1+(1-scaleY)*.18),scaleY);
-      ctx.drawImage(alt||this.sprite,f.x,f.y,f.w,f.h,-ww*.5,-base*.49,ww,hh);ctx.restore();
+      ctx.drawImage(alt||this.sprite,index%data.cols*cell,Math.floor(index/data.cols)*cell,cell,cell,-ww*.5,-base*.49,ww,hh);ctx.restore();
     }
     smallPose(z){
       if(z.altitude>.028){
@@ -168,7 +240,9 @@
         return 7;
       }
       if(z.landed&&z.sy<.96)return 8;
-      return [3,4,5,4][Math.floor(z.gait*1.5)%4];
+      // Use the anatomically adjacent neutral stride between the two
+      // extended poses, rather than flashing the compact airborne photo.
+      return [3,8,5,8][Math.floor(z.gait*1.25)%4];
     }
     meadow(ctx,reveal){
       // The meadow appears only after the snow curtain has fully concealed
@@ -186,14 +260,16 @@
       // poses supply independent head/ear movement; the rest of the troupe
       // runs, jumps and lands using different whole-body photographic poses.
       if(t>=1){
-        const {poses}=this.choreography(count,seconds).snapshot(reveal);
+        const sim=this.choreography(count,seconds),{poses}=sim.snapshot(reveal);
+        const poseTracks=this.buildPoseTracks(sim),poseTime=reveal*sim.steps;
         const guest=this.costumeIndex(count,seconds);
         const sec=Math.max(0,age-sweep);
         const q=clamp(reveal/.20),visible=smooth(0,.65,q),settling=smooth(0,.9,q);
         const walk=smooth(.66,.93,reveal),leadWalking=reveal>.66&&reveal<.93;
         const leadX=lerp(.48,.73,walk)+.009*Math.sin(sec*2.7),leadGround=.845,
-          leadPose=leadWalking?[3,4,5,4][Math.floor(sec*10)%4]:[0,1,0,2,0,1,2,0][Math.floor(sec*3.1)%8],
-          leadAltitude=leadWalking?.009*Math.abs(Math.sin(sec*19)):.002*Math.sin(sec*3.7);
+          leadPose=this.sampleTrack(this.leadTrack(sim),poseTime),
+          leadStride=smooth(.63,.70,reveal)*(1-smooth(.88,.96,reveal)),
+          leadAltitude=lerp(.002*Math.sin(sec*3.7),.009*Math.abs(Math.sin(sec*19)),leadStride);
         let leadDrawn=false;
         const lead=()=>{if(leadDrawn)return;leadDrawn=true;
           this.lamb(target,leadX,leadGround,Math.max(0,leadAltitude),lerp(.365,.455,settling),.018*Math.sin(sec*4),false,leadPose,visible,1+.009*Math.sin(sec*4.8));
@@ -204,7 +280,7 @@
             const puff=z.p.w*N*.90,alpha=clamp((1-z.sy)*2.1,0,.38);
             target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.24,puff*1.24,puff*.46);target.restore();
           }
-          this.lamb(target,z.x,z.ground,z.altitude,z.p.w,z.a,z.p.flip,this.smallPose(z),1,z.sy,z.p.i===guest);
+          this.lamb(target,z.x,z.ground,z.altitude,z.p.w,z.a,z.p.flip,this.sampleTrack(poseTracks[z.p.i],poseTime),1,z.sy,z.p.i===guest);
         }
         lead();
       }

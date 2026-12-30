@@ -33,3 +33,5 @@ The Android APK still needs installation and camera, microphone,
 codec, segmentation and snap tests on actual Android hardware.
 
 - Festive finale: all regular lambs have red Santa hats. One random guest in a black leather party costume with shiny decorative chain accessories runs through the scene; its selection remains stable during preview, timeline scrubbing and export of the same clip.
+
+- v2.6: precomputed, anatomy-aligned intermediate pose frames and simulation-clock interpolation. Stable pivot, slower stride cycle, eased transitions between takeoff, landing and running; no per-frame morphing work on Android.
