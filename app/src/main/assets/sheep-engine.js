@@ -54,11 +54,11 @@
       this.layouts=new Map();
     }
     reset(){}
-    newCostumeSeed(){this.costumeSeed=Math.random()}
+    newCostumeSeed(){this.costumeSeed=Math.random();this.layouts.clear()}
     ready(){const usable=s=>!!(s&&(s.naturalWidth||s.width)>0&&s.complete!==false);return usable(this.sprite)&&(!this.altSprite||usable(this.altSprite))}
     costumeIndex(count,seconds=5){
       const items=this.choreography(count,seconds).items;
-      // Exactly one caped guest per clip, chosen once. Prefer a near/middle
+      // Exactly one chain-accessory guest per clip, chosen once. Prefer a near/middle
       // lane with a full passage across the aperture during the final scene.
       const passing=items.filter(p=>p.type==='run'&&p.cue>=0&&p.cue<=.72&&p.exit!==null&&p.exit<=.985);
       const near=passing.filter(p=>p.lane!==0);
@@ -76,7 +76,7 @@
       const delay=Math.min(.48/sim.seconds,span*.24)*(smooth(p.cue,p.cue+span*.85,reveal));
       const z=sim.at(p,Math.max(0,reveal-delay));
       if(!z||z.x<-.45||z.x>1.45)return null;
-      return {...z,ground:Math.max(.90,z.ground),p:{...p,w:Math.max(.345,p.w)}};
+      return {...z,ground:Math.max(.90,z.ground),renderW:Math.max(.345,z.renderW||p.w)};
     }
     // The transition lasts about 1.35 seconds with the default five-second
     // ending, leaving time for the sheep. Short endings scale proportionally.
@@ -150,7 +150,7 @@
       const dur=Math.max(.05,seconds||5),key=count+'|'+Math.round(dur*1000);
       if(!this.layouts.has(key)){
         const Physics=root.FlockPhysics||(typeof require!=='undefined'?require('./flock-physics.js'):null);
-        const sim=new Physics(count,dur-SheepEngine.sweepSeconds(dur));
+        const sim=new Physics(count,dur-SheepEngine.sweepSeconds(dur),Math.floor(this.costumeSeed*4294967295));
         this.layouts.set(key,sim);
         // Avoid retaining simulations for every slider position.
         while(this.layouts.size>4)this.layouts.delete(this.layouts.keys().next().value);
@@ -221,7 +221,7 @@
         const guest=this.costumeIndex(count,seconds),sec=Math.max(0,age-sweep);
         const guestPose=this.guestPose(sim,guest,reveal);
         const q=clamp(reveal/.20),visible=smooth(0,.65,q),settling=smooth(0,.9,q);
-        const leadX=.46+.01*Math.sin(sec*1.7),leadGround=.835,
+        const leadX=sim.leadX+.018*Math.sin(sec*1.7),leadGround=.835,
           leadAction=reveal<.65?'idle':reveal<.86?'sitdown':'sit',
           leadPhase=leadAction==='idle'?sec*.68:leadAction==='sitdown'?clamp((reveal-.65)/.21):sec*.55;
         let leadDrawn=false;
@@ -232,13 +232,13 @@
           if(z.p.i===guest)continue;
           if(z.ground>=leadGround)lead();
           if(z.powder>.01){
-            const puff=z.p.w*sizeFactor*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
+            const puff=(z.renderW||z.p.w)*sizeFactor*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
             target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.26,puff*1.24,puff*.46);target.restore();
           }
-          this.lamb(target,z.x,z.ground,z.altitude,z.p.w*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i);
+          this.lamb(target,z.x,z.ground,z.altitude,(z.renderW||z.p.w)*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i);
         }
         lead();
-        if(guestPose){const z=guestPose;this.lamb(target,z.x,z.ground,z.altitude,z.p.w*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,true,z.p.i)}
+        if(guestPose){const z=guestPose;this.lamb(target,z.x,z.ground,z.altitude,(z.renderW||z.p.w)*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,true,z.p.i)}
       }
       this.airbornePowder(target,age,t,reveal,true);this.weather(target,age,t,reveal,true)
     }

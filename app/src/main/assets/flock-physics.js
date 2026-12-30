@@ -7,31 +7,44 @@
   function rng(seed){return ()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
   const mod=(a,b)=>((a%b)+b)%b;
   class FlockPhysics{
-    constructor(count,seconds){
+    constructor(count,seconds,seed=17413){
       this.count=Math.round(clamp(count,8,42));this.seconds=clamp(seconds,.20,10);this.steps=Math.ceil(this.seconds*100);this.dt=this.seconds/this.steps;
       this.items=[];this.stats={pairHits:0,floorHits:0,hops:0,sideEntries:0,topEntries:0,exits:0,entries:0,rolls:0,flops:0};
-      const r=rng(17413+this.count),S=this.seconds;
+      const r=rng((seed^Math.imul(this.count,7717))>>>0),S=this.seconds;
+      // Seeded/free-flowing choreography: an irregular dominant side, a smaller
+      // second cluster, and loosely timed bursts. No evenly spaced lanes, mirrored
+      // pairs or alternating entrances. The seed belongs to this video, so audio,
+      // preview, scrolling and export see exactly the same event sequence.
+      const dominant=r()<.5?1:-1,center=dominant===1?.26+r()*.13:.61+r()*.13,
+        secondary=dominant===1?.68+r()*.18:.14+r()*.18;
+      this.leadX=dominant===1?.59+r()*.07:.34+r()*.07;
       for(let i=0;i<this.count;i++){
-        const lane=i%3,ground=[.64,.77,.91][lane]+(r()-.5)*.045,
-          w=[.235,.310,.385][lane]*(.9+r()*.24),
-          type=i%5===0||i%5===3?'drop':i%5===2?'hop':i%7===4?'trip':'run',
-          dir=i%2===0?1:-1,order=i/Math.max(1,this.count-1),
-          spawn=(.025+.67*order)*S+(.035*r()-.017)*Math.min(S,1),
-          duration=Math.max(.08,S-spawn),start=dir>0?-.24:1.24,
-          isEarly=i<Math.max(3,Math.floor(this.count*.34))&&type==='run',
-          normalSpeed=(.36+r()*.16)*(lane===0?.89:lane===2?1.06:1),
-          speed=Math.max(normalSpeed,isEarly?1.62/Math.max(.18,duration-.075):.48/Math.max(.18,duration*.75)),
-          dropX=.12+.76*mod(.13+i*.618+r()*.12,1),
-          fallTime=Math.min(.48+r()*.25,duration*.54),landTime=Math.min(.23,duration*.22),
-          tumbleTime=Math.min(.58+r()*.19,duration*.38),
-          flops=i%3===0,fallHeight=ground+.22+w*.4,
-          // Tripping runners first get well inside the camera view.
-          tripAt=Math.max(.11,Math.min(duration*.58,.40/speed)),
-          tripTime=Math.min(.66,duration*.38),
-          hopAt=Math.max(.12,Math.min(duration*.57,.38/speed)),hopTime=Math.min(.59,duration*.39);
+        const guestRunner=i===0,
+          depth=guestRunner?.80+r()*.14:r(),
+          ground=.57+depth*.40,lane=depth<.34?0:depth<.66?1:2,
+          w=lerp(.205,.40,depth)*(.86+r()*.33),
+          roll=r(),type=guestRunner?'run':i===1?'drop':i===2?'hop':roll<.47?'drop':roll<.64?'hop':roll<.81?'trip':'run',
+          dir=r()<.72?dominant:-dominant,
+          wave=r(),phaseAt=wave<.36?.04+r()*.25:wave<.74?.30+r()*.24:.54+r()*.23,
+          birth=guestRunner?.055+r()*.065:i===1?.015+r()*.12:i===2?.12+r()*.13:phaseAt,
+          spawn=birth*S,
+          duration=Math.max(.08,S-spawn),start=dir>0?-.22-r()*.10:1.22+r()*.10,
+          isEarly=type==='run'&&birth<.23,
+          normalSpeed=(.29+r()*.31)*lerp(.84,1.10,depth),
+          speed=Math.max(normalSpeed,guestRunner?1.67/Math.max(.18,duration-.075):isEarly?1.52/Math.max(.18,duration-.09):.48/Math.max(.18,duration*.75)),
+          cluster=r(),target=cluster<.57?center:cluster<.82?secondary:.48,
+          dropX=clamp(target+(r()+r()-1)*.38,-.04,1.04),
+          fallTime=Math.min(.38+r()*.44,duration*.56),landTime=Math.min(.17+r()*.12,duration*.23),
+          tumbleTime=Math.min(.35+r()*.53,duration*.41),
+          flops=r()<.57,fallHeight=ground+.22+w*.4+r()*.15,
+          tripAt=Math.max(.10,Math.min(duration*.58,(.33+r()*.24)/speed)),
+          tripTime=Math.min(.39+r()*.45,duration*.40),
+          hopAt=Math.max(.10,Math.min(duration*.57,(.27+r()*.30)/speed)),hopTime=Math.min(.40+r()*.32,duration*.41);
         const p={i,lane,w,ground,type,dir,flip:dir<0,spawn:clamp(spawn/S),start,speed,dropX,fallHeight,
           fallTime,landTime,tumbleTime,flops,tripAt,tripTime,hopAt,hopTime,early:isEarly,cue:null,exit:null,x:.5,y:.5,
-          phase:r(),tumbleDir:dir*(r()<.65?1:-1)};
+          phase:r(),tumbleDir:dir*(r()<.65?1:-1),drift:(r()-.5)*.24,
+          sway:(r()-.5)*.055,dropRoll:.09+r()*.21,restRoll:.035+r()*.075,
+          bounce:.02+r()*.032,hopHeight:.07+r()*.10,tilt:.16+r()*.26};
         this.items.push(p);this.stats[type==='drop'?'topEntries':'sideEntries']++;
         if(type==='drop'){this.stats.floorHits++;if(flops)this.stats.flops++;else this.stats.rolls++}
         if(type==='trip')this.stats.rolls++;
@@ -53,22 +66,22 @@
     runPhase(p,t){return mod(t*clamp(p.speed/(p.w*.71),1.4,4.6)+p.phase,1)}
     at(p,u){
       let t=(clamp(u)-p.spawn)*this.seconds;if(t<0)return null;
-      const {ground,w,dir,type}=p;
+      const {w,dir,type}=p;let ground=p.ground;
       let x=p.start,altitude=0,angle=0,sy=1,action='run',phase=this.runPhase(p,t),landed=false,powder=0;
       if(type==='drop'){
         const F=Math.max(.03,p.fallTime),L=Math.max(.03,p.landTime),R=Math.max(.04,p.tumbleTime),
-          drift=.075*dir;
+          drift=(.05+Math.abs(p.drift))*dir;
         if(t<F){
           const q=clamp(t/F);x=p.dropX-drift*(1-q);altitude=p.fallHeight*(1-q*q);
-          action='fall';phase=mod(t*1.6+p.phase,1);angle=.25*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
+          action='fall';phase=mod(t*1.6+p.phase,1);angle=p.tilt*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
         }else if(t<F+L){
-          const q=clamp((t-F)/L);x=p.dropX+dir*.025*q;altitude=.035*Math.sin(Math.PI*q);
+          const q=clamp((t-F)/L);x=p.dropX+dir*.025*q;altitude=p.bounce*Math.sin(Math.PI*q);
           action='land';phase=q;landed=true;powder=(1-q)*.8;
         }else if(t<F+L+R){
-          const q=clamp((t-F-L)/R);x=p.dropX+dir*(.025+(p.flops?.055:.16)*smooth(0,1,q));
+          const q=clamp((t-F-L)/R);x=p.dropX+dir*(.025+(p.flops?p.restRoll:p.dropRoll)*smooth(0,1,q));
           action=p.flops?'flop':'roll';phase=q;landed=true;powder=.25*Math.sin(Math.PI*q);
         }else{
-          const q=t-F-L-R;x=p.dropX+dir*(.025+(p.flops?.055:.16));
+          const q=t-F-L-R;x=p.dropX+dir*(.025+(p.flops?p.restRoll:p.dropRoll));
           if(p.flops){action='flop';phase=1-.12*(.5-.5*Math.cos(q*4.3));}
           else{x+=dir*Math.max(0,q-.13)*p.speed*.77;action='run';phase=this.runPhase(p,q);}
         }
@@ -80,13 +93,20 @@
       }else{
         x=p.start+dir*p.speed*t;
         if(type==='hop'&&t>=p.hopAt&&t<p.hopAt+p.hopTime){
-          const q=clamp((t-p.hopAt)/Math.max(.04,p.hopTime));altitude=(.085+w*.34)*4*q*(1-q);
+          const q=clamp((t-p.hopAt)/Math.max(.04,p.hopTime));altitude=(p.hopHeight+w*.27)*4*q*(1-q);
           angle=.12*Math.sin(Math.PI*2*q);action='air';phase=q;landed=q>.87;powder=landed?.22*(q-.87)/.13:0;
         }
       }
+      // Runners take different shallow paths through depth. Gradually change
+      // apparent size with the terrain distance; the drop landing stays fixed.
+      if(type!=='drop'){
+        const q=clamp(t/Math.max(.15,this.seconds*(1-p.spawn)));
+        ground=clamp(ground+p.drift*q+p.sway*Math.sin(Math.PI*q),.54,.99);
+      }
+      const renderW=w*(1+(ground-p.ground)*.85);
       // Shadows stay at the real landing point; limbs are fully animated
       // by the plush renderer and drops can stop away from the crop, not in a pile.
-      return {p,x,ground,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase};
+      return {p,x,ground,renderW,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase};
     }
     snapshot(progress){
       const poses=[];

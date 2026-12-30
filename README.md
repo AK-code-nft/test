@@ -64,3 +64,7 @@ codec, segmentation and snap tests on actual Android hardware.
 ### 2.12
 - Cache time-stamped segmentation mattes during the local video scan; use nearest frames and track the person's texture to align the matte with the current source picture in preview/export. Clean soft edge pixels; use a gentler default crop/blur and limit automatic background magnification.
 - Single chain-accessory guest uses the near lane and a continuous slightly slower pass (up to 0.48 s extra); other sheep keep their existing choreography.
+
+### 2.13
+- Replace mechanically alternating entrances and evenly spaced lanes with per-video seeded randomized bursts, asymmetric clusters, continuous depth, varied timings and individual rolls/landings. Preview, seeks, rendering and audio share the same seed.
+- Give the single chain-accessory plush sheep a black leather Santa hat with white plush trim, pom-pom, studs and ring. Preserve the slightly extended foreground pass from 2.12.
