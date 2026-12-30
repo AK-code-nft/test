@@ -26,7 +26,7 @@
           roll=r(),type=guest?'drop':i===1?'drop':i===2?'hop':roll<.47?'drop':roll<.64?'hop':roll<.81?'trip':'run',
           dir=r()<.72?dominant:-dominant,
           wave=r(),phaseAt=wave<.36?.04+r()*.25:wave<.74?.30+r()*.24:.54+r()*.23,
-          guestLife=Math.min(3.0,S*.92),
+          guestLife=Math.min(3.50,S*.92),
           birth=guest?(Math.max(0,S-guestLife)*(.37+r()*.30)/S):i===1?.015+r()*.12:i===2?.12+r()*.13:phaseAt,
           spawn=birth*S,
           duration=Math.max(.08,S-spawn),start=dir>0?-.22-r()*.10:1.22+r()*.10,
@@ -47,18 +47,18 @@
           sway:(r()-.5)*.055,dropRoll:.09+r()*.21,restRoll:.035+r()*.075,
           bounce:.02+r()*.032,hopHeight:.07+r()*.10,tilt:.16+r()*.26};
         // One surprise guest: descend from beyond the aperture, land in the
-        // middle depth (not an overlay), roll once, then leave outward behind
-        // the nearer toys. Give it a modest size advantage, never hero scale.
+        // flock, hop towards one side, then change its mind and leave the other.
+        // Similar size to other nearby sheep, with no solo spotlight.
         if(guest){
-          const side=this.leadX>.5?-1:1,landing=side<0?.345+r()*.065:.59+r()*.065;
+          const side=this.leadX>.5?-1:1,landing=side<0?.295+r()*.07:.635+r()*.07;
           Object.assign(p,{guest:true,guestLife,dir:side,flip:side<0,lane:1,
-            w:.395+r()*.015,ground:.77+r()*.018,dropX:landing,
-            fallHeight:1.04+r()*.08,fallTime:guestLife*.25,landTime:guestLife*.08,
-            holdTime:guestLife*.17,tumbleTime:guestLife*.20,dropRoll:.16+r()*.045,flops:false,bounce:.045,
+            w:.335+r()*.025,ground:.775+r()*.025,dropX:landing,
+            fallHeight:1.04+r()*.08,fallTime:guestLife*.22,landTime:guestLife*.065,
+            dashTime:guestLife*.175,turnTime:guestLife*.075,dashDist:.105+r()*.035,flops:false,bounce:.045,
             drift:.10,tilt:.30});
         }
         this.items.push(p);this.stats[type==='drop'?'topEntries':'sideEntries']++;
-        if(type==='drop'){this.stats.floorHits++;if(p.flops)this.stats.flops++;else this.stats.rolls++}
+        if(type==='drop'){this.stats.floorHits++;if(p.guest)this.stats.hops++;else if(p.flops)this.stats.flops++;else this.stats.rolls++}
         if(type==='trip')this.stats.rolls++;
         if(type==='hop')this.stats.hops++;
       }
@@ -70,7 +70,7 @@
           const u=k/this.steps,z=this.at(p,u);if(!z)continue;
           const centerY=z.ground-z.altitude-p.w*.48,dist=Math.hypot(z.x-.5,centerY-.5),inView=dist<.50+p.w*.40;
           if(inView&&!entered){entered=true;p.cue=u;p.x=clamp(z.x);p.y=clamp(centerY);this.stats.entries++}
-          if(entered&&!inView&&(p.type!=='drop'||p.guest)&&((p.dir===1&&z.x>1)||(p.dir===-1&&z.x<0))){p.exit=u;this.stats.exits++;break}
+          if(entered&&!inView&&(p.type!=='drop'||p.guest)&&(((p.guest?-p.dir:p.dir)===1&&z.x>1)||((p.guest?-p.dir:p.dir)===-1&&z.x<0))){p.exit=u;this.stats.exits++;break}
         }
         if(p.cue===null){p.cue=clamp(p.spawn+.12,0,.98)}
       }
@@ -79,31 +79,40 @@
     at(p,u){
       let t=(clamp(u)-p.spawn)*this.seconds;if(t<0||(p.guest&&t>p.guestLife))return null;
       const {w,dir,type}=p;let ground=p.ground;
-      let x=p.start,altitude=0,angle=0,sy=1,action='run',phase=this.runPhase(p,t),landed=false,powder=0,highlight=false;
+      let x=p.start,altitude=0,angle=0,sy=1,action='run',phase=this.runPhase(p,t),landed=false,powder=0,highlight=false,flip=p.flip,turnScale=1;
       if(p.guest){
-        // A brief, readable punchline. The toy lands in front of the flock,
-        // rocks on its paws for half a second, tumbles away into the middle
-        // depth and leaves sideways. Only this bounded entrance is above all
-        // other toys; there is no persistent foreground overlay.
-        const F=Math.max(.025,p.fallTime),L=Math.max(.025,p.landTime),H=Math.max(.025,p.holdTime),R=Math.max(.025,p.tumbleTime),
-          frontGround=.895,mid=p.ground,holdX=p.dropX+dir*.025,rollX=holdX+dir*p.dropRoll;
-        highlight=t<F+L+H+R*.26;
+        // An understated Easter egg: drop, two short hops towards the nearest
+        // edge, a quick about-face, then cross back through the flock. No roll
+        // and no prolonged foreground hold. Just a few tenths of a second
+        // explicitly above the flock, so an attentive viewer can spot the hat.
+        const F=Math.max(.025,p.fallTime),L=Math.max(.025,p.landTime),A=Math.max(.025,p.dashTime),T=Math.max(.025,p.turnTime),
+          frontGround=.858,mid=p.ground,landX=p.dropX+dir*.018,turnX=landX+dir*p.dashDist,
+          exit=dir<0?1.26:-.26;
+        highlight=t>=F-.055&&t<F+L+Math.min(.16,A*.28);
         if(t<F){
           const q=clamp(t/F);
-          ground=frontGround;x=p.dropX-dir*.11*(1-q);altitude=p.fallHeight*(1-q*q);
-          action='fall';phase=mod(t*1.7+p.phase,1);angle=.30*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
+          ground=frontGround;x=p.dropX-dir*.105*(1-q);altitude=p.fallHeight*(1-q*q);
+          action='fall';phase=mod(t*1.7+p.phase,1);angle=.25*Math.sin(q*5+p.phase*4)*(1-smooth(.70,1,q));
         }else if(t<F+L){
-          const q=clamp((t-F)/L);ground=frontGround;x=lerp(p.dropX,holdX,q);
-          altitude=p.bounce*Math.sin(Math.PI*q);action='land';phase=q;landed=true;powder=(1-q)*.8;
-        }else if(t<F+L+H){
-          const q=clamp((t-F-L)/H);ground=frontGround;x=holdX+dir*.012*Math.sin(Math.PI*q);
-          action='idle';phase=q*.8+p.phase;landed=true;
-        }else if(t<F+L+H+R){
-          const q=clamp((t-F-L-H)/R);ground=lerp(frontGround,mid,smooth(.05,.70,q));x=lerp(holdX,rollX,smooth(0,1,q));
-          action='roll';phase=q;landed=true;powder=.23*Math.sin(Math.PI*q);
+          const q=clamp((t-F)/L);ground=frontGround;x=lerp(p.dropX,landX,q);
+          altitude=p.bounce*Math.sin(Math.PI*q);action='land';phase=q;landed=true;powder=(1-q)*.65;
+        }else if(t<F+L+A){
+          const q=clamp((t-F-L)/A),hop=mod(q*2,1);
+          ground=lerp(frontGround,mid,smooth(.20,1,q));x=lerp(landX,turnX,q*(2-q));
+          altitude=.075*4*hop*(1-hop);action='hop';phase=hop;angle=-dir*.085*Math.sin(Math.PI*hop);
+          powder=.20*(1-smooth(0,.12,hop));
+        }else if(t<F+L+A+T){
+          const q=clamp((t-F-L-A)/T),arc=Math.sin(Math.PI*q);
+          ground=mid;x=turnX+dir*.014*arc;altitude=.047*arc;
+          flip=q<.5?p.flip:!p.flip;turnScale=1-.32*arc;
+          action='turn';phase=q;angle=dir*.12*Math.sin(2*Math.PI*q);
         }else{
-          const q=clamp((t-F-L-H-R)/Math.max(.035,p.guestLife-F-L-H-R));
-          ground=lerp(mid,.66,smooth(0,1,q));x=lerp(rollX,dir<0?-.28:1.28,q*q*(2-q));action='run';phase=mod((t-F-L-H-R)*3.1+p.phase,1);
+          const q=clamp((t-F-L-A-T)/Math.max(.035,p.guestLife-F-L-A-T)),
+            hop=mod(q*5,1);
+          ground=lerp(mid,.69,smooth(0,1,q));
+          x=lerp(turnX,exit,q*q*(2-q));altitude=(.065-.025*q)*4*hop*(1-hop);
+          flip=!p.flip;action='hop';phase=hop;angle=dir*.07*Math.sin(Math.PI*hop);
+          powder=.12*(1-smooth(0,.12,hop));
         }
       }else if(type==='drop'){
         const F=Math.max(.03,p.fallTime),L=Math.max(.03,p.landTime),R=Math.max(.04,p.tumbleTime),
@@ -143,7 +152,7 @@
       const renderW=w*(1+(ground-p.ground)*.85);
       // Shadows stay at the real landing point; limbs are fully animated
       // by the plush renderer and drops can stop away from the crop, not in a pile.
-      return {p,x,ground,renderW,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase,highlight};
+      return {p,x,ground,renderW,altitude,y:ground-altitude,a:angle,sy,gait:phase,vz:0,landed,powder,action,phase,highlight,flip,turnScale};
     }
     snapshot(progress){
       const poses=[];

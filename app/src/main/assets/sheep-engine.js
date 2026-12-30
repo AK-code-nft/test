@@ -143,7 +143,7 @@
     // Each toy keeps one photographic identity for its whole trip. Animate
     // continuous position, rotation and soft-body squash, not morphs between
     // unrelated AI drawings of the sheep.
-    lamb(ctx,x,ground,altitude,w,angle,flip,action,phase,opacity=1,scaleY=1,special=false,variant=0){
+    lamb(ctx,x,ground,altitude,w,angle,flip,action,phase,opacity=1,scaleY=1,special=false,variant=0,turnScale=1){
       if(opacity<=0||w<=0)return;
       const data=root.PlushAtlas||(typeof require!=='undefined'?require('./lamb-plush.js'):null);
       if(!data)return;
@@ -151,7 +151,7 @@
       const useGuest=!!(special&&this.altSprite);
       const frame=data[useGuest?'guest':hero?'front':variant%3===0?'profile':'threeQuarter'];
       const q=clamp(phase),wave=2*Math.PI*phase;
-      let r=angle,sy=scaleY,sx=1,lift=altitude;
+      let r=angle,sy=scaleY,sx=turnScale,lift=altitude;
       if(hero){
         r+=.022*Math.sin(wave);sy*=1+.017*Math.sin(wave);sx*=1-.008*Math.sin(wave);
       }else if(action==='run'){
@@ -160,6 +160,11 @@
         const bounce=Math.pow(Math.sin(Math.PI*phase),2);
         lift+=w*.105*bounce;sy*=.96+.11*bounce;sx*=1.025-.04*bounce;
         r+=.10*Math.sin(wave)*(flip?-1:1);
+      }else if(action==='hop'){
+        const stretch=Math.sin(Math.PI*q);
+        sy*=.96+.10*stretch;sx*=1.025-.045*stretch;
+      }else if(action==='turn'){
+        sy*=1+.04*Math.sin(Math.PI*q);
       }else if(action==='land'){
         const impact=Math.sin(Math.PI*q);
         sy*=1-.19*impact;sx*=1+.10*impact;
@@ -214,7 +219,7 @@
             const puff=(z.renderW||z.p.w)*sizeFactor*N*(.85+.36*z.powder),alpha=clamp(z.powder*.52,0,.45);
             target.save();target.globalAlpha=alpha;target.drawImage(this.powder,z.x*N-puff*.62,z.ground*N-puff*.26,puff*1.24,puff*.46);target.restore();
           }
-          this.lamb(target,z.x,z.ground,z.altitude,(z.renderW||z.p.w)*sizeFactor,z.a,z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i);
+          this.lamb(target,z.x,z.ground,z.altitude,(z.renderW||z.p.w)*sizeFactor,z.a,z.flip??z.p.flip,z.action,z.phase,1,1,z.p.i===guest,z.p.i,z.turnScale??1);
         };
         let punchline=null;
         for(const z of poses){

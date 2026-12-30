@@ -11,10 +11,18 @@ for(const c of [8,28,42])for(const s of [1.4,2.1,3.65,5.65,8.65])for(let n=0;n<1
 for(let n=0;n<50;n++){
  const e=Object.create(Sheep.prototype);e.layouts=new Map();e.costumeSeed=n/50;
  const sim=e.choreography(28,7),i=e.costumeIndex(28,7);
- let visible=0,frontVisible=0,actions=new Set();for(let t=0;t<=1;t+=.005){const z=sim.at(sim.items[i],t);if(z){assert.ok(z.highlight||z.action==='roll'||z.ground<.835,'guest returns behind hero after the highlighted entrance');actions.add(z.action);if(z.x>.12&&z.x<.88&&z.y>0){visible+=.005*sim.seconds;if(z.highlight)frontVisible+=.005*sim.seconds}}}
- assert.ok(visible>.6&&visible<3.1,'guest is briefly visible, not permanent');
- assert.ok(frontVisible>.85&&frontVisible<1.8,'guest remains clearly visible in front briefly');
- assert.ok(actions.has('fall')&&actions.has('land')&&actions.has('idle')&&actions.has('roll')&&actions.has('run'));
+ let visible=0,frontVisible=0,actions=new Set();const guest=sim.items[i];let flipBefore=null,flipAfter=null;
+ for(let t=0;t<=1;t+=.005){
+   const z=sim.at(guest,t);if(!z)continue;
+   actions.add(z.action);
+   if(z.action==='hop'&&flipBefore===null)flipBefore=z.flip;
+   if(z.action==='hop')flipAfter=z.flip;
+   if(z.x>.12&&z.x<.88&&z.y>0){visible+=.005*sim.seconds;if(z.highlight)frontVisible+=.005*sim.seconds}
+ }
+ assert.ok(visible>.6&&visible<3.5,'guest is briefly visible, not permanent');
+ assert.ok(frontVisible>.15&&frontVisible<.64,'guest only briefly comes ahead of the others');
+ assert.ok(actions.has('fall')&&actions.has('land')&&actions.has('hop')&&actions.has('turn')&&!actions.has('roll'));
+ assert.notEqual(flipBefore,flipAfter,'guest turns around');
  assert.equal(sim.at(sim.items[i],1),null);
  assert.equal(e.costumeIndex(28,7),i);
  assert.equal(e.layout(28,7),sim.items);

@@ -75,3 +75,6 @@ codec, segmentation and snap tests on actual Android hardware.
 
 ### 2.15
 - Make the special guest visibly foregrounded only for a bounded punchline: fall, bounce, briefly rock on its paws, then roll into normal depth and leave. The highlighted portion is explicitly rendered above the flock; the later animation uses ordinary depth sorting.
+
+### 2.16
+- Make the special guest subtle: regular scale, no pause or tumble. It lands, takes a couple of hops toward one side, smoothly turns around and hops out in the opposite direction. It briefly passes in front for only a few tenths of a second before normal depth sorting resumes.
