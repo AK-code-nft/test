@@ -50,3 +50,13 @@ codec, segmentation and snap tests on actual Android hardware.
   identity throughout the motion; preview and export use the same timeline.
 
 - v2.10: guest toy artwork updated: uncovered fluffy plush body, small decorative black collar and paw bands with silver chains. Normal Santa toy atlas and all animations remain unchanged.
+
+- v2.11: optional photo background from Android image picker, separate background
+  settings, on-device soft person mask and camera-motion path. The source clip is
+  analyzed using masked peripheral feature matches, robust 2-D similarity fitting
+  (translation, roll and apparent zoom), smoothed against the original timestamps.
+  The same cached path is used in preview, seeks and export. Photo margins adapt
+  to the motion, unreliable motion is held rather than invented. Optional blur,
+  zoom, movement strength, original-background return and photo in sheep finale.
+  A still photo does not contain unseen viewpoints or actual 3-D depth; pans are
+  bounded by the photo and textureless/occluded footage may not track.

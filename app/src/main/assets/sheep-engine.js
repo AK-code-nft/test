@@ -190,18 +190,18 @@
       ctx.rotate(r);ctx.scale(flip?-1:1,1);
       ctx.drawImage(useGuest?this.altSprite:this.sprite,frame.x,frame.y,frame.w,frame.h,-ww*.5,-hh*.5,ww,hh);ctx.restore();
     }
-    meadow(ctx,reveal){
+    meadow(ctx,reveal,scenePainter=null){
       // The meadow appears only after the snow curtain has fully concealed
       // the original video. A short dissolve through the blowing powder keeps
       // the earlier video background entirely unchanged.
-      if(!this.scene||!(this.scene.naturalWidth||this.scene.width))return;
-      ctx.save();ctx.globalAlpha=smooth(0,.27,reveal);ctx.drawImage(this.scene,0,0,this.size,this.size);ctx.restore()
+      if(!scenePainter&&(!this.scene||!(this.scene.naturalWidth||this.scene.width)))return;
+      ctx.save();ctx.globalAlpha=smooth(0,.27,reveal);if(scenePainter)scenePainter(ctx);else ctx.drawImage(this.scene,0,0,this.size,this.size);ctx.restore()
     }
-    draw(target,u,count,seconds=5,sizeFactor=1){
+    draw(target,u,count,seconds=5,sizeFactor=1,scenePainter=null){
       sizeFactor=clamp(sizeFactor,.75,1.45);
       if(!this.ready()||u<=0)return;
       const N=this.size,{age,t,reveal,sweep}=this.timing(u,seconds);
-      this.curtain(target,t,age);if(t>=1)this.meadow(target,reveal);
+      this.curtain(target,t,age);if(t>=1)this.meadow(target,reveal,scenePainter);
       this.airbornePowder(target,age,t,reveal,false);this.weather(target,age,t,reveal,false);
       // One large photographic stuffed sheep replaces the live video. Other sheep
       // enter the meadow, fall from the sky, bounce, roll, or remain sprawled.

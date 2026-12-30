@@ -9,6 +9,8 @@ let audioContext=null, importAudioNode=null, importAudioDestination=null, import
 let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, exportOnset=null, editorStartToken=0, editorStarting=false;
 let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
 let finalEnabled=false;
+let bgPhoto=null,bgPhotoURL=null,bgDrawable=null,bgPhotoRequest=0,bgRenderZoom=1.15,motionJob=null,motionPath=null,motionError='';
+
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 function elapsedSeconds(){return mode==='import'?clamp(imported.currentTime,0,captureLimit/1000):Math.max(0,(performance.now()-startedAt)/1000)}
@@ -18,7 +20,7 @@ function onsetTime(){return triggerMode==='manual'?selectedSnowTime:autoTime}
 function finalSeconds(){return Math.max(.05,Math.min(captureLimit/1000,clamp(Number($('finalDuration').value)||5,2,10)))}
 function finalStart(){return Math.max(0,captureLimit/1000-finalSeconds())}
 function finalProgress(t){return finalEnabled?clamp((t-finalStart())/finalSeconds()):0}
-function canExport(){return onsetTime()!==null||(finalEnabled&&sheepEngine.ready())}
+function canExport(){return (!bgPhoto||(!motionJob&&!segmentFailed))&&(onsetTime()!==null||(finalEnabled&&sheepEngine.ready())||!!bgPhoto)}
 function updateFinalUI(){
   $('finalToggle').setAttribute('aria-checked',String(finalEnabled));
   $('finalSettings').hidden=!finalEnabled;
@@ -51,8 +53,8 @@ function configureTimeline(){
   resetFilm();sheepEngine.reset();selectTab('moment');refreshSnapUI();updateFinalUI();syncTimeline();
 }
 function selectTab(tab){
-  $('momentPanel').hidden=tab!=='moment';$('effectPanel').hidden=tab!=='effect';$('finalPanel').hidden=tab!=='final';$('soundPanel').hidden=tab!=='sound';
-  for(const [id,on] of [['momentTab',tab==='moment'],['effectTab',tab==='effect'],['finalTab',tab==='final'],['soundTab',tab==='sound']]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
+  $('momentPanel').hidden=tab!=='moment';$('effectPanel').hidden=tab!=='effect';$('bgPanel').hidden=tab!=='bg';$('finalPanel').hidden=tab!=='final';$('soundPanel').hidden=tab!=='sound';
+  for(const [id,on] of [['momentTab',tab==='moment'],['effectTab',tab==='effect'],['bgTab',tab==='bg'],['finalTab',tab==='final'],['soundTab',tab==='sound']]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
 }
 function refreshSnapUI(){
   const auto=triggerMode==='auto', options=SnapEngine.select(snapCandidates,Number($('sensitivity').value));
@@ -89,6 +91,7 @@ function chooseManual(t,seek=true){
 }
 $('momentTab').addEventListener('click',()=>selectTab('moment'));
 $('effectTab').addEventListener('click',()=>selectTab('effect'));
+$('bgTab').addEventListener('click',()=>{selectTab('bg');updateBgUI()});
 $('finalTab').addEventListener('click',()=>{selectTab('final');updateFinalUI()});
 $('soundTab').addEventListener('click',()=>selectTab('sound'));
 for(const id of ['windVolume','sheepVolume'])$(id).addEventListener('input',()=>{$(id+'Text').value=$(id).value+'%'});
@@ -194,7 +197,11 @@ film.addEventListener('touchmove',e=>{
 film.addEventListener('touchend',e=>{if(pinch&&e.touches.length<2){pinch=null;fitFilm();touchStart=null}});
 film.addEventListener('touchcancel',()=>{pinch=null;touchStart=null;fitFilm()});
 window.addEventListener('resize',()=>{if(state==='ready'&&mode==='import'){framesCache.clear();filmFrames.replaceChildren();framesPending=null;fitFilm()}});
-function updateMaskTip(){const el=$('focusTip');const msg=segmentedMaskReady?'Снег позади человека. Исходный фон не меняется.':segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';if(el.textContent!==msg)el.textContent=msg;}
+function updateMaskTip(){
+  const el=$('focusTip'),msg=segmentedMaskReady?(bgPhoto?'Снег позади человека на выбранном фоне.':'Снег позади человека. Исходный фон не меняется.'):segmentFailed?'Маска недоступна: только снег перед камерой.':'Отделяю человека от фона…';
+  if(el.textContent!==msg)el.textContent=msg;
+  if(bgPhoto){const out=$('bgMaskStatus'),note=segmentFailed?'Не удалось отделить человека. Верни оригинальный фон.':motionJob?'Предпросмотр обновится после анализа.':segmentedMaskReady?'Фон применён.':'Отделяю человека от фона…';if(out.textContent!==note)out.textContent=note;}
+}
 
 const snowEngine=new SnowEngine(SIZE);
 const sheepSprite=new Image();sheepSprite.src='lamb-plush.webp';
@@ -227,6 +234,178 @@ let segmentedMaskReady=false, segmentBusy=false, segmenter=null, segmentLast=0, 
 const segInput=document.createElement('canvas'), segMask=document.createElement('canvas');segInput.width=segInput.height=segMask.width=segMask.height=BGSIZE;
 const segInputCtx=segInput.getContext('2d'), segMaskCtx=segMask.getContext('2d',{willReadFrequently:true});
 let segmentJob=null,lastMaskVideo=null,lastMaskTime=-1;
+// Photo background is local to this editing session; the Android picker keeps
+// the source video URI intact for waveform and thumbnails.
+const foregroundLayer=document.createElement('canvas');foregroundLayer.width=foregroundLayer.height=SIZE;
+const foregroundCtx=foregroundLayer.getContext('2d');
+const TRACKSIZE=128;
+function bgHasMotion(){return $('bgMotion').checked&&mode==='import'}
+function bgStrength(){return bgHasMotion()?Number($('bgMotionStrength').value)/100:0}
+function recalcBgZoom(){
+  if(!bgDrawable)return;
+  bgRenderZoom=BackgroundEngine.overscan(bgDrawable.width,bgDrawable.height,motionPath?.samples,bgStrength(),Number($('bgZoom').value)/100);
+}
+function prepareBgDrawable(){
+  if(!bgPhoto)return;
+  const w=bgPhoto.naturalWidth,h=bgPhoto.naturalHeight,k=Math.min(1,1600/Math.max(w,h));
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+  const g=c.getContext('2d');g.drawImage(bgPhoto,0,0,c.width,c.height);
+  const blur=Number($('bgBlur').value);
+  if(blur>0&&'filter' in g){g.filter='blur('+(blur*Math.min(c.width,c.height)/SIZE).toFixed(2)+'px)';g.drawImage(bgPhoto,0,0,c.width,c.height);g.filter='none'}
+  bgDrawable=c;recalcBgZoom();
+}
+function paintPhoto(target,t){
+  if(!bgDrawable)return false;
+  const pose=BackgroundEngine.poseAt(motionPath?.samples,t);
+  return BackgroundEngine.drawPhoto(target,bgDrawable,SIZE,pose,bgStrength(),bgRenderZoom);
+}
+function compositePhoto(target,video,mirror,t){
+  if(!bgDrawable||!segmentedMaskReady)return false;
+  foregroundCtx.clearRect(0,0,SIZE,SIZE);
+  if(!drawCropped(foregroundCtx,video,SIZE,mirror))return false;
+  foregroundCtx.save();foregroundCtx.globalCompositeOperation='destination-in';
+  foregroundCtx.drawImage(segMask,0,0,SIZE,SIZE);foregroundCtx.restore();
+  if(!paintPhoto(target,t))return false;
+  target.drawImage(foregroundLayer,0,0);return true;
+}
+function updateBgUI(){
+  const has=!!bgPhoto,working=!!motionJob;
+  $('bgThumbnail').hidden=!has;$('removeBg').hidden=!has;
+  $('bgSettings').hidden=!has;$('bgEmptyNote').hidden=has;
+  $('bgMotionStrengthRow').hidden=!$('bgMotion').checked;
+  $('bgMotionStrengthText').value=$('bgMotionStrength').value+'%';
+  $('bgZoomText').value=$('bgZoom').value+'%';$('bgBlurText').value=$('bgBlur').value;
+  $('bgProgress').hidden=!working;
+  $('playPreview').disabled=working;
+  if(state==='ready'&&mode==='import')start.disabled=!canExport();
+  if(!has)return;
+  let m='';
+  if(working)m='Анализ движения камеры… '+Math.round(motionJob.progress*100)+'%';
+  else if(!$('bgMotion').checked)m='Фон неподвижен.';
+  else if(mode!=='import')m='Движение определяется после записи или импорта видео.';
+  else if(motionError)m=motionError;
+  else if(motionPath)m=motionPath.quality>=.4?'Движение рассчитано. Можно перематывать видео.':'Мало заметных деталей фона. Ненадёжные участки останутся неподвижными.';
+  else m='Ожидаю видео для анализа.';
+  $('bgTrackStatus').textContent=m;
+  if(working)$('bgProgress').value=Math.round(motionJob.progress*100);
+}
+function stopMotionAnalysis(clear=true){
+  if(motionJob){motionJob.cancelled=true;try{motionJob.video?.pause()}catch{}motionJob=null}
+  if(clear){motionPath=null;motionError=''}
+  recalcBgZoom();updateBgUI();
+}
+function readTrackingMask(mask,c){
+  const g=c.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,TRACKSIZE,TRACKSIZE);g.drawImage(mask,0,0,TRACKSIZE,TRACKSIZE);
+  const p=g.getImageData(0,0,TRACKSIZE,TRACKSIZE).data,out=new Uint8Array(TRACKSIZE*TRACKSIZE);
+  let min=255,max=0;for(let i=3;i<p.length;i+=16){min=Math.min(min,p[i]);max=Math.max(max,p[i])}
+  const alpha=max-min>20;
+  for(let i=0,j=0;i<p.length;i+=4,j++)out[j]=alpha?p[i+3]:Math.max(p[i],p[i+1],p[i+2]);
+  return out;
+}
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+async function getTrackingMask(input,maskCanvas,job){
+  if(!segmenter||segmentFailed)return null;
+  let wait=0;while(segmentBusy&&!job.cancelled&&wait<250){wait++;await nap(12)}
+  if(segmentBusy||job.cancelled||segmentFailed)return null;
+  const task={kind:'motion',request:job.request,job,mask:null,canvas:maskCanvas};
+  segmentJob=task;segmentBusy=true;
+  let timer=null;
+  try{
+    await Promise.race([segmenter.send({image:input}),new Promise((_,j)=>{timer=setTimeout(()=>j(Error('mask timeout')),12000)})]);
+    return task.mask;
+  }catch(e){segmentFailed=true;segmentedMaskReady=false;return null}
+  finally{clearTimeout(timer);segmentBusy=false;if(segmentJob===task)segmentJob=null}
+}
+function waitScanFrame(video){
+  return new Promise(resolve=>{
+    let done=false,id=null;
+    const finish=t=>{if(done)return;done=true;clearTimeout(timer);if(id!==null)try{video.cancelVideoFrameCallback(id)}catch{}resolve(t)};
+    const timer=setTimeout(()=>finish(video.currentTime),85);
+    if(video.requestVideoFrameCallback)id=video.requestVideoFrameCallback((now,meta)=>finish(meta.mediaTime));
+  })
+}
+async function analyseMotion(){
+  if(!bgPhoto||!bgHasMotion()||!importURL||state!=='ready')return;
+  if(motionPath&&motionPath.count>=2&&!motionError){recalcBgZoom();updateBgUI();return}
+  stopMotionAnalysis(true);
+  stopEditor();initSegmentation();
+  const job={request:requestedVideo,cancelled:false,progress:0,video:null};motionJob=job;
+  const scan=document.createElement('video');job.video=scan;scan.muted=true;scan.playsInline=true;scan.preload='auto';
+  scan.style.cssText='position:fixed;left:-1000px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(scan);
+  updateBgUI();
+  const input=document.createElement('canvas'),mc=document.createElement('canvas'),modelInput=document.createElement('canvas');
+  input.width=input.height=mc.width=mc.height=TRACKSIZE;modelInput.width=modelInput.height=BGSIZE;
+  const modelCtx=modelInput.getContext('2d'),g=input.getContext('2d',{willReadFrequently:true}),track=new BackgroundEngine.MotionTrack(TRACKSIZE),len=captureLimit/1000;
+  let last=-1,rate=2.3,stalled=0,previousClock=-1;
+  async function sample(t){
+    if(job.cancelled||scan.readyState<2||scan.seeking||t<=last+.074)return false;
+    if(!drawCropped(g,scan,TRACKSIZE,false))return false;
+    const pixels=BackgroundEngine.grayFromRGBA(g.getImageData(0,0,TRACKSIZE,TRACKSIZE).data);
+    drawCropped(modelCtx,scan,BGSIZE,false);
+    const started=performance.now(),mask=await getTrackingMask(modelInput,mc,job);
+    if(job.cancelled||job.request!==requestedVideo)return false;
+    track.add(t,pixels,mask);last=t;
+    const spent=(performance.now()-started)/1000;
+    if(spent>0.025){rate=rate*.70+clamp(.17/Math.max(.042,spent),.75,2.5)*.30;scan.playbackRate=rate}
+    job.progress=clamp(t/Math.max(.05,len));updateBgUI();return true;
+  }
+  try{
+    scan.src=importURL;scan.load();await waitVideoReady(scan);await seekToStart(scan);
+    if(job.cancelled)return;
+    await sample(0);if(job.cancelled)return;
+    scan.playbackRate=rate;await scan.play();
+    while(!job.cancelled&&job.request===requestedVideo&&!scan.ended&&scan.currentTime<len-.015){
+      const t=await waitScanFrame(scan);if(job.cancelled)break;
+      if(Math.abs(scan.currentTime-previousClock)<.002){if(++stalled>150)throw new Error('tracking stalled')}else stalled=0;
+      previousClock=scan.currentTime;
+      if(Number.isFinite(t)&&t<len)await sample(t);
+      else if(scan.currentTime<len)await sample(scan.currentTime);
+    }
+    if(!job.cancelled&&job.request===requestedVideo){
+      const end=Math.min(len,scan.currentTime);if(end>last+.04)await sample(end);
+      motionPath=track.finish();
+      if(motionPath.count<2)motionError='Недостаточно кадров для отслеживания; фон неподвижен.';
+    }
+  }catch(e){
+    if(!job.cancelled){motionPath=track.finish();motionError='Не удалось закончить анализ. Движение ограничено доступными кадрами.'}
+  }finally{
+    try{scan.pause();scan.removeAttribute('src');scan.load();scan.remove()}catch{}
+    if(motionJob===job){motionJob=null;segmentedMaskReady=false;lastMaskTime=-1;recalcBgZoom();updateBgUI();syncTimeline()}
+  }
+}
+async function loadBgPhoto(file){
+  if(!file)return;const req=++bgPhotoRequest;
+  stopEditor();const url=URL.createObjectURL(file),img=new Image();
+  try{
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});
+    if(req!==bgPhotoRequest){URL.revokeObjectURL(url);return}
+    if(!img.naturalWidth||!img.naturalHeight)throw Error('image');
+    if(bgPhotoURL)URL.revokeObjectURL(bgPhotoURL);bgPhotoURL=url;bgPhoto=img;$('bgThumbnail').src=url;
+    prepareBgDrawable();selectTab('bg');updateBgUI();initSegmentation();
+    if(bgHasMotion())analyseMotion();else{stopMotionAnalysis(false);updateBgUI()}
+  }catch(e){URL.revokeObjectURL(url);message('Не удалось открыть фото. Попробуй JPG или PNG.',true)}
+}
+function removeBgPhoto(){
+  ++bgPhotoRequest;stopMotionAnalysis(false);if(bgPhotoURL)URL.revokeObjectURL(bgPhotoURL);
+  bgPhotoURL=null;bgPhoto=bgDrawable=null;$('bgThumbnail').removeAttribute('src');updateBgUI();syncTimeline();
+}
+$('chooseBg').addEventListener('click',()=>$('bgPhotoFile').click());
+$('bgPhotoFile').addEventListener('change',e=>{const f=e.target.files?.[0];e.target.value='';if(f)loadBgPhoto(f)});
+$('removeBg').addEventListener('click',removeBgPhoto);
+$('bgMotion').addEventListener('change',()=>{if(bgHasMotion())analyseMotion();else stopMotionAnalysis(false);recalcBgZoom();updateBgUI()});
+for(const id of ['bgMotionStrength','bgZoom'])$(id).addEventListener('input',()=>{recalcBgZoom();updateBgUI()});
+$('bgBlur').addEventListener('input',()=>{prepareBgDrawable();updateBgUI()});
+async function waitBackgroundMask(video,mirror){
+  if(!bgPhoto)return true;
+  const end=performance.now()+12000;
+  while(performance.now()<end&&!segmentFailed){
+    if(segmentedMaskReady&&lastMaskVideo===video)return true;
+    updateSegmentation(video,mirror,performance.now());await nap(35);
+  }
+  return false;
+}
+
 function normalizeMask(mask){
   segMaskCtx.clearRect(0,0,BGSIZE,BGSIZE);segMaskCtx.drawImage(mask,0,0,BGSIZE,BGSIZE);
   const data=segMaskCtx.getImageData(0,0,BGSIZE,BGSIZE),p=data.data;
@@ -240,7 +419,7 @@ function normalizeMask(mask){
     p[i]=p[i+1]=p[i+2]=255;p[i+3]=a;
     foreground+=a/255;
   }
-  if(foreground< BGSIZE*BGSIZE*.005||foreground>BGSIZE*BGSIZE*.995)return false;
+  if(!bgPhoto&&(foreground< BGSIZE*BGSIZE*.005||foreground>BGSIZE*BGSIZE*.995))return false;
   segMaskCtx.putImageData(data,0,0);return true;
 }
 function initSegmentation(){
@@ -250,13 +429,17 @@ function initSegmentation(){
     segmenter.setOptions({modelSelection:1});
     segmenter.onResults(r=>{
       if(!r.segmentationMask||!segmentJob||segmentJob.request!==requestedVideo)return;
+      if(segmentJob.kind==='motion'){
+        if(!segmentJob.job.cancelled)try{segmentJob.mask=readTrackingMask(r.segmentationMask,segmentJob.canvas)}catch{}
+        return;
+      }
       if(mode==='import'&&(segmentJob.video!==imported||Math.abs(imported.currentTime-segmentJob.time)>.60))return;
       try{segmentedMaskReady=normalizeMask(r.segmentationMask)}catch(e){segmentFailed=true;segmentedMaskReady=false}
     });
   }catch(e){segmentFailed=true;segmenter=null}
 }
 function updateSegmentation(video,mirror,now){
-  if(!segmenter||segmentFailed||segmentBusy||now-segmentLast<90||!video||video.readyState<2||video.seeking)return;
+  if(motionJob||!segmenter||segmentFailed||segmentBusy||now-segmentLast<(bgPhoto?55:90)||!video||video.readyState<2||video.seeking)return;
   if(video.paused&&segmentedMaskReady&&lastMaskVideo===video&&Math.abs(video.currentTime-lastMaskTime)<.008)return;
   segmentLast=now;segInputCtx.clearRect(0,0,BGSIZE,BGSIZE);if(!drawCropped(segInputCtx,video,BGSIZE,mirror))return;
   segmentBusy=true;segmentJob={request:requestedVideo,time:video.currentTime,video};lastMaskVideo=video;lastMaskTime=video.currentTime;
@@ -323,8 +506,8 @@ function draw(now){
   const activeVideo=mode==='import'?imported:mode==='camera'&&cameraStream?source:null, mirror=mode==='camera'&&facing==='user';
   // During ordinary preview, WebView presents the original <video> element
   // directly with its original sound. Canvas contains ONLY transparent snow.
-  // Never copy video frames through canvas or WebAudio in the preview path.
-  const directPreview=mode==='import'&&state==='ready'&&imported===previewVideo&&previewVideo.readyState>=2&&previewVideo.videoWidth>0;
+  // Preserve direct native audio. Photo compositing alone needs video pixels.
+  const directPreview=!bgPhoto&&mode==='import'&&state==='ready'&&imported===previewVideo&&previewVideo.readyState>=2&&previewVideo.videoWidth>0;
   ctx.clearRect(0,0,SIZE,SIZE);
   if(!directPreview){ctx.fillStyle='#101010';ctx.fillRect(0,0,SIZE,SIZE)}
   const aperture=SIZE/2-2;
@@ -349,9 +532,10 @@ function draw(now){
   const finalU=drawn&&mode==='import'&&(state==='ready'||state==='recording')?finalProgress(sourceSec):0;
   // The finale gradually covers the circle with moving snow, then reveals toys.
   // Leave the original snowfall/segmentation untouched before the finale.
+  if(drawn&&bgPhoto&&hasMask&&!finalCovered)compositePhoto(ctx,activeVideo,mirror,sourceSec);
   if(snowAge!==null&&snowAge>0&&hasMask&&!finalCovered)
     snowEngine.behind(ctx,segMask,snowAge,rear,rampSeconds());
-  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds(),Number($('sheepSize').value)/100);
+  if(finalU>0)sheepEngine.draw(ctx,finalU,Number($('sheepCount').value)||28,finalSeconds(),Number($('sheepSize').value)/100,bgPhoto&&$('bgInFinal').checked?(g=>paintPhoto(g,sourceSec)):null);
   if(snowAge!==null&&snowAge>0&&!finalCovered)snowEngine.front(ctx,snowAge,foreground,effectAt(snowAge,0,.8));
   ctx.globalAlpha=1;ctx.restore();
   // A clean neutral circular video rim (not a messenger-specific interface).
@@ -386,6 +570,7 @@ function setState(next){
   density.disabled=done||pending||rec; background.disabled=done||pending||rec; ramp.disabled=done||pending||rec;
   $('finalToggle').disabled=done||pending||rec;$('finalDuration').disabled=done||pending||rec;$('sheepCount').disabled=done||pending||rec;$('sheepSize').disabled=done||pending||rec;
   $('windVolume').disabled=done||pending||rec;$('sheepVolume').disabled=done||pending||rec;
+  for(const id of ['chooseBg','removeBg','bgMotion','bgMotionStrength','bgZoom','bgBlur','bgInFinal'])$(id).disabled=done||pending||rec;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';
   $('replace').disabled=rec||pending;
   $('newCapture').disabled=rec||pending;
@@ -411,6 +596,7 @@ function releaseImportAudio(){
   if(importAudioDestination){importAudioDestination.stream.getTracks().forEach(t=>t.stop());importAudioDestination=null}
 }
 function unloadImport(){
+  ++bgPhotoRequest;stopMotionAnalysis(true);
   stopEditor();releaseImportAudio();
   for(const video of [previewVideo,renderVideo]){video.pause();video.muted=true;video.removeAttribute('src');video.load()}
   imported=previewVideo;lastMaskVideo=null;lastMaskTime=-1;
@@ -478,6 +664,7 @@ async function loadImport(selected){
     captureLimit=Math.min(MAX_MS,importDuration*1000);
     configureTimeline();setState('ready');fitFilm(0);syncTimeline();requestAnimationFrame(()=>fitFilm(previewVideo.currentTime));startAudioScan();
     message(importDuration>60?'Обработаются первые 60 секунд.':'Выбери момент запуска.');
+    if(bgPhoto){updateBgUI();if(bgHasMotion())analyseMotion()}
   }catch(e){if(req!==requestedVideo)return;unloadImport();mode=null;setState('idle');message('Не удалось открыть этот видеофайл. Попробуй короткое MP4 из галереи.',true)}
 }
 function chooseRecorder(stream){
@@ -510,13 +697,14 @@ async function addImportedAudio(stream){
 async function beginRecording(){
   if((mode==='camera'&&!cameraStream)||(mode==='import'&&!importURL)||!canvas.captureStream||typeof MediaRecorder==='undefined'){message('Обработка видео на этом устройстве недоступна.',true);return}
   const exporting=mode==='import';
-  if(exporting&&!canExport()){message('Выбери начало снега на шкале или включи финал.',true);return}
+  if(exporting&&!canExport()){message(motionJob?'Дождись анализа движения камеры.':bgPhoto&&segmentFailed?'Верни исходный фон: маска недоступна.':'Выбери начало снега, фон или включи финал.',true);return}
   exportOnset=exporting?onsetTime():null;
   stopEditor();setState('processing');message(exporting?'Подготавливаю обработку…':'Подготавливаю запись…');resetTrigger();
   let audioOK=true;
   try{
     captureLimit=exporting?Math.min(MAX_MS,importDuration*1000):MAX_MS;
     if(exporting)await prepareRenderVideo();
+    if(bgPhoto&&!await waitBackgroundMask(exporting?renderVideo:source,!exporting&&facing==='user'))throw new Error('background mask');
     // Allow an opaque first composition before captureStream starts.
     await new Promise(resolve=>requestAnimationFrame(resolve));
     recordingStream=canvas.captureStream(30);
@@ -528,7 +716,7 @@ async function beginRecording(){
     recorder.onerror=e=>{clearTimeout(stopDeadline);imported.pause();releaseSnap();releaseImportAudio();if(exporting)returnToPreview();message('Ошибка записи. Попробуй ещё раз.',true);setState('ready');if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());};
     recorder.onstop=finishRecording;
     recorder.start();startedAt=performance.now();$('seconds').textContent='00:00';$('timer').querySelector('.limit').textContent='/ '+fmtTime(Math.ceil(captureLimit/1000));setState('recording');
-    message(exporting?(exportOnset===null?'Обработка финала…':'Метель начнётся на '+fmtFine(exportOnset)+'.'):triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
+    message(exporting?(exportOnset===null?(finalEnabled?'Обработка финала…':'Обработка фона…'):'Метель начнётся на '+fmtFine(exportOnset)+'.'):triggerMode==='manual'?'Метель начнётся на '+fmtFine(selectedSnowTime)+'.':'Идёт запись — щёлкни пальцами.',!audioOK);
     if(!audioOK)message('Не удалось подключить часть звука. Проверь готовое видео.',true);
     if(!snapOK){$('snapInfo').textContent='Детектор звука недоступен.';message('Детектор щелчка недоступен. Включи метель кнопкой.',true)}
     if(exporting)await imported.play();
@@ -536,7 +724,7 @@ async function beginRecording(){
   }catch(e){
     imported.pause();releaseSnap();releaseImportAudio();
     if(recorder&&recorder.state!=='inactive'){recorder.onstop=null;recorder.stop()}
-    if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());if(exporting)returnToPreview();setState('ready');message('Не удалось начать обработку видео. Попробуй другое MP4.',true)
+    if(recordingStream)recordingStream.getVideoTracks().forEach(t=>t.stop());if(exporting)returnToPreview();setState('ready');message(bgPhoto&&e.message==='background mask'?'Не удалось отделить человека. Верни оригинальный фон и попробуй снова.':'Не удалось начать обработку видео. Попробуй другое MP4.',true)
   }
 }
 function stopRecording(){if(state!=='recording')return;soundEngine.stop();clearTimeout(stopDeadline);if(mode==='import')imported.pause();setState('processing');message('Сохраняю видео…');if(recorder&&recorder.state!=='inactive')recorder.stop()}
@@ -568,7 +756,7 @@ $('setSnowHere').addEventListener('click',()=>{const t=seekTimer?film.scrollLeft
 $('nudgeBack').addEventListener('click',()=>chooseManual((onsetTime()??imported.currentTime)-.1));
 $('nudgeNext').addEventListener('click',()=>chooseManual((onsetTime()??imported.currentTime)+.1));
 $('playPreview').addEventListener('click',async()=>{
-  if(state!=='ready'||mode!=='import')return;
+  if(state!=='ready'||mode!=='import'||motionJob)return;
   if(editorPlaying||editorStarting){stopEditor()}
   else {
     if(imported.currentTime>=captureLimit/1000-.05)imported.currentTime=0;
@@ -621,5 +809,5 @@ $('retake').addEventListener('click',()=>{
   else{mode=null;setState('idle');message('Выбери видео или включи камеру.')}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='recording')stopRecording()});
-window.addEventListener('pagehide',()=>{if(state==='recording')stopRecording();stopCamera();unloadImport();soundEngine.stop();if(audioContext)audioContext.close().catch(()=>{});cancelAnimationFrame(animation)});
+window.addEventListener('pagehide',()=>{if(state==='recording')stopRecording();if(bgPhotoURL)URL.revokeObjectURL(bgPhotoURL);stopCamera();unloadImport();soundEngine.stop();if(audioContext)audioContext.close().catch(()=>{});cancelAnimationFrame(animation)});
 setState('idle');initSegmentation();animation=requestAnimationFrame(draw);

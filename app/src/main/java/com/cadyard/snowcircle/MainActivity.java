@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private static final int WEB_PERMISSIONS=11, FILE_PICKER=12, NATIVE_PERMISSIONS=13, NATIVE_CAPTURE=14;
     private volatile boolean nativeCaptureRequested=false;
+    private boolean imagePicker=false;
     private volatile Uri selectedVideoUri;
     private volatile int audioGeneration,frameGeneration;
     private final ExecutorService audioExecutor=Executors.newSingleThreadExecutor();
@@ -133,10 +134,13 @@ public final class MainActivity extends Activity {
             @Override public void onPermissionRequestCanceled(PermissionRequest r){runOnUiThread(()->{if(pendingPermission==r)pendingPermission=null;});}
             @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> callback,FileChooserParams params){
                 if(chooser!=null)chooser.onReceiveValue(null);chooser=callback;
+                imagePicker=false;
+                String[] accepts=params.getAcceptTypes();
+                if(accepts!=null)for(String accept:accepts)if(accept!=null&&accept.toLowerCase(java.util.Locale.ROOT).contains("image/"))imagePicker=true;
                 if(nativeCaptureRequested||params.isCaptureEnabled()){
                     nativeCaptureRequested=false;openNativeCapture();return true;
                 }
-                Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);
+                Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType(imagePicker?"image/*":"video/*");i.addCategory(Intent.CATEGORY_OPENABLE);
                 try{startActivityForResult(i,FILE_PICKER);return true;}catch(Exception e){chooser.onReceiveValue(null);chooser=null;return false;}
             }
         });
@@ -184,7 +188,7 @@ public final class MainActivity extends Activity {
             }else captureFailed(data!=null&&data.hasExtra("error")?data.getStringExtra("error"):"Запись отменена.");
             return;
         }
-        if(request==FILE_PICKER&&chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;Uri chosen=result==RESULT_OK&&data!=null?data.getData():null;if(chosen!=null)setSelectedVideo(chosen);cb.onReceiveValue(chosen==null?null:new Uri[]{chosen});}
+        if(request==FILE_PICKER&&chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;Uri chosen=result==RESULT_OK&&data!=null?data.getData():null;if(chosen!=null&&!imagePicker)setSelectedVideo(chosen);imagePicker=false;cb.onReceiveValue(chosen==null?null:new Uri[]{chosen});}
     }
     private static String mime(String p){
         if(p.endsWith(".html"))return "text/html";if(p.endsWith(".css"))return "text/css";if(p.endsWith(".js"))return "application/javascript";

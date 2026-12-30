@@ -41,6 +41,7 @@
       </div>
       <input id="videoFile" type="file" accept="video/*" hidden>
       <input id="captureFile" type="file" accept="video/*" capture="user" hidden>
+      <input id="bgPhotoFile" type="file" accept="image/*" hidden>
       <div id="effects">
       <div id="timelineEditor" class="timeline-editor" hidden>
         <div class="timeline-head">
@@ -56,6 +57,7 @@
       <div class="editor-tabs" id="editorTabs">
         <button id="momentTab" class="tab selected" aria-pressed="true">Момент</button>
         <button id="effectTab" class="tab" aria-pressed="false">Снег</button>
+        <button id="bgTab" class="tab" aria-pressed="false">Фон</button>
         <button id="finalTab" class="tab" aria-pressed="false">Финал</button>
         <button id="soundTab" class="tab" aria-pressed="false">Звук</button>
       </div>
@@ -88,6 +90,30 @@
           <div class="setting"><label for="ramp">Нарастание метели</label><output id="rampText">4 с</output></div>
           <input id="ramp" type="range" min="1" max="30" step="0.5" value="4">
           <p class="focus-tip" id="focusTip" hidden>Снег позади человека. Исходный фон не меняется.</p>
+        </div>
+        <div id="bgPanel" hidden>
+          <div class="bg-photo-row">
+            <img id="bgThumbnail" class="bg-thumb" alt="Выбранный фон" hidden>
+            <div class="bg-photo-actions">
+              <button id="chooseBg" class="secondary" type="button">Выбрать фото</button>
+              <button id="removeBg" class="secondary" type="button" hidden>Вернуть оригинал</button>
+            </div>
+          </div>
+          <p id="bgEmptyNote" class="final-note">Выбери фото из галереи. Ты останешься в кадре, а фон заменится.</p>
+          <div id="bgSettings" hidden>
+            <div class="bg-motion-row"><label for="bgMotion">Учитывать движение камеры</label><input id="bgMotion" type="checkbox" checked></div>
+            <div id="bgTracking"><progress id="bgProgress" max="100" value="0" hidden></progress><p id="bgTrackStatus" class="final-note" role="status"></p></div>
+            <div id="bgMotionStrengthRow">
+              <div class="setting"><label for="bgMotionStrength">Сила движения</label><output id="bgMotionStrengthText">100%</output></div>
+              <input id="bgMotionStrength" type="range" min="0" max="120" value="100" step="5">
+            </div>
+            <div class="setting"><label for="bgZoom">Масштаб фото</label><output id="bgZoomText">115%</output></div>
+            <input id="bgZoom" type="range" min="100" max="200" value="115" step="5">
+            <div class="setting"><label for="bgBlur">Размытие фона</label><output id="bgBlurText">2</output></div>
+            <input id="bgBlur" type="range" min="0" max="16" value="2" step="1">
+            <div class="bg-motion-row"><label for="bgInFinal">Этот же фон в финале</label><input id="bgInFinal" type="checkbox"></div>
+            <p id="bgMaskStatus" class="final-note" role="status"></p>
+          </div>
         </div>
         <div id="finalPanel" hidden>
           <div class="final-heading">
@@ -136,6 +162,7 @@
   <video id="renderSource" playsinline muted preload="metadata"></video>
   <script src="segmentation/selfie_segmentation.js"></script>
   <script src="snow-engine.js"></script>
+  <script src="background-engine.js"></script>
   <script src="snap-engine.js"></script>
   <script src="flock-physics.js"></script>
   <script src="lamb-plush.js"></script>
