@@ -78,3 +78,6 @@ codec, segmentation and snap tests on actual Android hardware.
 
 ### 2.16
 - Make the special guest subtle: regular scale, no pause or tumble. It lands, takes a couple of hops toward one side, smoothly turns around and hops out in the opposite direction. It briefly passes in front for only a few tenths of a second before normal depth sorting resumes.
+
+### 2.17
+- Enhance the single festive guest plush with black leather chest straps, metal rings, studs and more visible linked cuffs while retaining its black Santa hat and the subtle 2.16 cameo choreography.
