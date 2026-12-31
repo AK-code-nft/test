@@ -122,23 +122,41 @@
             <button id="finalToggle" type="button" class="final-switch" role="switch" aria-label="Финал с овечками" aria-checked="false"><span></span></button>
           </div>
           <div id="finalSettings" hidden>
-            <div class="setting"><label for="finalDuration">Длительность финала</label><output id="finalDurationText">5 с</output></div>
-            <input id="finalDuration" type="range" min="2" max="10" step=".5" value="5">
-            <div class="setting"><label for="sheepCount">Количество овечек</label><output id="sheepCountText">28</output></div>
-            <input id="sheepCount" type="range" min="8" max="42" step="1" value="28">
-            <div class="setting"><label for="sheepSize">Размер овечек</label><output id="sheepSizeText">100%</output></div>
-            <input id="sheepSize" type="range" min="75" max="145" step="5" value="100">
-            <button id="previewFinal" class="secondary" type="button">▶ Смотреть финал</button>
-            <p class="final-note" id="finalNote"></p>
-            <details id="guestSettings" class="guest-settings" open>
-              <summary>Особая овечка <span id="guestSummary">100% · Авто</span></summary>
-              <div class="setting"><label>Шапка</label></div>
+            <div class="final-subtabs" role="group" aria-label="Настройки финала">
+              <button id="flockSubtab" type="button" class="secondary selected" aria-pressed="true">Стая</button>
+              <button id="guestSubtab" type="button" class="secondary" aria-pressed="false">Особая овечка <small id="guestSummary">100% · Авто</small></button>
+            </div>
+            <div id="flockSettings">
+              <div class="final-step-row"><span id="finalDurationLabel">Длительность</span><div class="final-stepper" role="group" aria-labelledby="finalDurationLabel">
+                <button type="button" class="step-button" data-step-target="finalDuration" data-step-dir="-1" aria-label="Уменьшить длительность">−</button>
+                <output id="finalDurationText">5 с</output>
+                <button type="button" class="step-button" data-step-target="finalDuration" data-step-dir="1" aria-label="Увеличить длительность">+</button>
+              </div></div>
+              <input id="finalDuration" type="number" min="2" max="10" step=".5" value="5" hidden>
+              <div class="final-step-row"><span id="sheepCountLabel">Количество</span><div class="final-stepper" role="group" aria-labelledby="sheepCountLabel">
+                <button type="button" class="step-button" data-step-target="sheepCount" data-step-dir="-1" aria-label="Уменьшить количество">−</button>
+                <output id="sheepCountText">28</output>
+                <button type="button" class="step-button" data-step-target="sheepCount" data-step-dir="1" aria-label="Увеличить количество">+</button>
+              </div></div>
+              <input id="sheepCount" type="number" min="8" max="42" step="1" value="28" hidden>
+              <div class="final-step-row"><span id="sheepSizeLabel">Размер овечек</span><div class="final-stepper" role="group" aria-labelledby="sheepSizeLabel">
+                <button type="button" class="step-button" data-step-target="sheepSize" data-step-dir="-1" aria-label="Уменьшить размер">−</button>
+                <output id="sheepSizeText">100%</output>
+                <button type="button" class="step-button" data-step-target="sheepSize" data-step-dir="1" aria-label="Увеличить размер">+</button>
+              </div></div>
+              <input id="sheepSize" type="number" min="75" max="145" step="5" value="100" hidden>
+            </div>
+            <div id="guestSettings" hidden>
               <div class="guest-hats" role="group" aria-label="Шапка особой овечки">
                 <button id="guestHatBlack" type="button" class="secondary selected" aria-pressed="true"><img src="lamb-guest-plush.webp" alt="">Чёрная</button>
                 <button id="guestHatSanta" type="button" class="secondary" aria-pressed="false"><img src="lamb-guest-santa.webp" alt="">Санта</button>
               </div>
-              <div class="setting"><label for="guestVisibility">Время появления</label><output id="guestVisibilityText">100%</output></div>
-              <input id="guestVisibility" type="range" min="0" max="200" step="25" value="100">
+              <div class="final-step-row"><span id="guestVisibilityLabel">Время появления</span><div class="final-stepper" role="group" aria-labelledby="guestVisibilityLabel">
+                <button type="button" class="step-button" data-step-target="guestVisibility" data-step-dir="-1" aria-label="Уменьшить время появления">−</button>
+                <output id="guestVisibilityText">100%</output>
+                <button type="button" class="step-button" data-step-target="guestVisibility" data-step-dir="1" aria-label="Увеличить время появления">+</button>
+              </div></div>
+              <input id="guestVisibility" type="number" min="0" max="200" step="25" value="100" hidden>
               <p class="final-note guest-note" id="guestDurationNote">100% — как раньше; 0% — без пасхалки.</p>
               <div class="setting guest-plan-row"><label for="guestPlan">План</label><select id="guestPlan">
                 <option value="auto" selected>Авто (как раньше)</option>
@@ -146,7 +164,9 @@
                 <option value="middle">Средний</option>
                 <option value="front">Передний</option>
               </select></div>
-            </details>
+            </div>
+            <button id="previewFinal" class="secondary" type="button">▶ Смотреть финал</button>
+            <p class="final-note" id="finalNote"></p>
           </div>
         </div>
         <div id="soundPanel" hidden>

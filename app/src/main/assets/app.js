@@ -38,6 +38,11 @@ function updateFinalUI(){
     $(id).disabled=locked||off||(hat==='santa'&&guestSantaFailed);
   }
   $('guestPlan').disabled=locked||off;$('guestVisibility').disabled=locked;
+  for(const button of document.querySelectorAll('.step-button')){
+    const input=$(button.dataset.stepTarget),dir=Number(button.dataset.stepDir);
+    button.disabled=locked||!finalEnabled||input.disabled||(dir<0?Number(input.value)<=Number(input.min):Number(input.value)>=Number(input.max));
+  }
+  $('flockSubtab').disabled=locked;$('guestSubtab').disabled=locked;
   $('finalNote').textContent='Начало: '+fmtFine(finalStart())+'.'+(onsetTime()===null?' Без выбранного начала снега будет только финал.':'');
   if(state==='ready'&&mode==='import')start.disabled=!canExport();
 }
@@ -63,8 +68,16 @@ function configureTimeline(){
   snapCandidates=[];audioPeaks=null;scanState='waiting';scanError='';
   resetFilm();sheepEngine.reset();selectTab('moment');refreshSnapUI();updateFinalUI();syncTimeline();
 }
+function selectFinalSection(guest){
+  $('flockSettings').hidden=guest;$('guestSettings').hidden=!guest;
+  for(const [id,on] of [['flockSubtab',!guest],['guestSubtab',guest]]){
+    $(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on));
+  }
+  document.querySelector('.editor-settings').scrollTop=0;
+}
 function selectTab(tab){
   $('momentPanel').hidden=tab!=='moment';$('effectPanel').hidden=tab!=='effect';$('bgPanel').hidden=tab!=='bg';$('finalPanel').hidden=tab!=='final';$('soundPanel').hidden=tab!=='sound';
+  document.querySelector('.editor-settings').scrollTop=0;
   for(const [id,on] of [['momentTab',tab==='moment'],['effectTab',tab==='effect'],['bgTab',tab==='bg'],['finalTab',tab==='final'],['soundTab',tab==='sound']]){$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',String(on))}
 }
 function refreshSnapUI(){
@@ -109,6 +122,19 @@ for(const id of ['windVolume','sheepVolume'])$(id).addEventListener('input',()=>
 $('finalToggle').addEventListener('click',()=>{
   finalEnabled=!finalEnabled;sheepEngine.reset();updateFinalUI();syncTimeline();
 });
+$('flockSubtab').addEventListener('click',()=>selectFinalSection(false));
+$('guestSubtab').addEventListener('click',()=>selectFinalSection(true));
+// Click only: no change on pointerdown, drag, scroll or cancelled touch.
+for(const button of document.querySelectorAll('.step-button')){
+  button.addEventListener('click',()=>{
+    if(button.disabled)return;
+    const input=$(button.dataset.stepTarget),delta=Number(button.dataset.stepDir)*Number(input.step);
+    if(input.disabled)return;
+    const next=clamp(Number(input.value)+delta,Number(input.min),Number(input.max));
+    if(next===Number(input.value))return;
+    input.value=String(next);input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+}
 $('finalDuration').addEventListener('input',()=>{sheepEngine.reset();updateFinalUI();syncTimeline()});
 $('sheepCount').addEventListener('input',updateFinalUI);
 $('sheepSize').addEventListener('input',updateFinalUI);

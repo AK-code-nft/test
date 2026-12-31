@@ -165,3 +165,22 @@ canvas{touch-action:pan-y}
 .guest-hats button.selected{background:#a9d8ff;color:#152637;border-color:#a9d8ff}
 .guest-plan-row select{max-width:70%;min-height:34px;background:#243348;color:#edf6ff;border:1px solid #43566f;border-radius:8px;padding:4px 7px;font:inherit;font-size:12px;color-scheme:dark}
 .guest-note{margin-top:0}
+
+/* Scroll-safe finale: compact two-page settings, discrete tap-only controls. */
+#finalPanel{touch-action:pan-y}
+#finalPanel .final-heading{margin-bottom:5px}
+#finalPanel .sheep-icon{width:37px;height:37px}
+.final-subtabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:0 0 6px}
+.final-subtabs button{flex-direction:column;gap:0;min-height:39px!important;padding:4px 5px!important;touch-action:pan-y}
+.final-subtabs button.selected{background:#a9d8ff;color:#152637;border-color:#a9d8ff}
+.final-subtabs small{font-size:10px;font-weight:500;line-height:1.15;opacity:.85}
+.final-step-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;font-size:13px;font-weight:650}
+.final-step-row>span{min-width:0;line-height:1.25}
+.final-stepper{display:grid;grid-template-columns:38px minmax(46px,1fr) 38px;align-items:center;gap:3px;flex:none;width:139px}
+.final-stepper output{text-align:center;font-size:13px;white-space:nowrap}
+.step-button{height:36px;border:1px solid #43566f;border-radius:8px;background:#263044;color:#edf6ff;font-size:22px;font-weight:650;line-height:1;padding:0;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.step-button:active:not(:disabled){background:#a9d8ff;color:#152637}
+#guestSettings .guest-hats{margin:0 0 4px}
+#guestSettings .guest-note{font-size:10.5px}
+#guestSettings .guest-plan-row{margin-top:5px}
+#finalSettings #previewFinal{margin-top:6px;touch-action:pan-y}

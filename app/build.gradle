@@ -6,8 +6,8 @@ android {
         applicationId 'com.cadyard.snowcircle'
         minSdk 29
         targetSdk 34
-        versionCode 29
-        versionName '2.18'
+        versionCode 30
+        versionName '2.19'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

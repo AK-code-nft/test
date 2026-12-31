@@ -84,3 +84,6 @@ codec, segmentation and snap tests on actual Android hardware.
 
 ### 2.18
 - Cameo controls in Finale: black leather or traditional red Santa hat, 0–200% route duration (0% turns the cameo into a normal sheep), and automatic/far/middle/front depth. Default retains 2.17 movement; the preview and export share the selected choreography and sound cues.
+
+### 2.19
+- Split finale controls into flock and special guest pages. Replace all four finale sliders with explicit minus/plus controls; vertical swipes cannot adjust them. Preserve ranges, values, preview and render behavior.
