@@ -12,7 +12,7 @@ import java.io.FileNotFoundException;
 import java.util.List;
 
 public final class VideoProvider extends ContentProvider {
-    static final String AUTHORITY = "com.cadyard.vptttester.video";
+    static final String AUTHORITY = "com.cadyard.vptttester.v2.video";
     @Override public boolean onCreate() { return true; }
     private File file(Uri uri) {
         List<String> s = uri.getPathSegments();
@@ -33,6 +33,7 @@ public final class VideoProvider extends ContentProvider {
         for (int i=0;i<columns.length;i++) {
             if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) values[i] = uri.getLastPathSegment();
             else if (OpenableColumns.SIZE.equals(columns[i])) values[i] = f.length();
+            else if ("mime_type".equals(columns[i])) values[i] = "video/mp4";
         }
         c.addRow(values); return c;
     }
