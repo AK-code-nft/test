@@ -7,7 +7,13 @@
   function rng(seed){return ()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
   const mod=(a,b)=>((a%b)+b)%b;
   class FlockPhysics{
-    constructor(count,seconds,seed=17413){
+    static guestDuration(seconds,factor=1){
+      const S=clamp(seconds,.20,10),f=clamp(Number.isFinite(factor)?factor:1,0,2);
+      return f===0?0:Math.min(S*(f>1?.98:.92),Math.max(.18,Math.min(3.50,S*.92)*f));
+    }
+    constructor(count,seconds,seed=17413,guestOptions={}){
+      this.guestFactor=clamp(Number.isFinite(guestOptions.factor)?guestOptions.factor:1,0,2);
+      this.guestPlan=['far','middle','front'].includes(guestOptions.plan)?guestOptions.plan:'auto';
       this.count=Math.round(clamp(count,8,42));this.seconds=clamp(seconds,.20,10);this.steps=Math.ceil(this.seconds*100);this.dt=this.seconds/this.steps;
       this.items=[];this.stats={pairHits:0,floorHits:0,hops:0,sideEntries:0,topEntries:0,exits:0,entries:0,rolls:0,flops:0};
       const r=rng((seed^Math.imul(this.count,7717))>>>0),S=this.seconds;
@@ -26,7 +32,7 @@
           roll=r(),type=guest?'drop':i===1?'drop':i===2?'hop':roll<.47?'drop':roll<.64?'hop':roll<.81?'trip':'run',
           dir=r()<.72?dominant:-dominant,
           wave=r(),phaseAt=wave<.36?.04+r()*.25:wave<.74?.30+r()*.24:.54+r()*.23,
-          guestLife=Math.min(3.50,S*.92),
+          guestLife=FlockPhysics.guestDuration(S,this.guestFactor||1),
           birth=guest?(Math.max(0,S-guestLife)*(.37+r()*.30)/S):i===1?.015+r()*.12:i===2?.12+r()*.13:phaseAt,
           spawn=birth*S,
           duration=Math.max(.08,S-spawn),start=dir>0?-.22-r()*.10:1.22+r()*.10,
@@ -55,7 +61,22 @@
             w:.335+r()*.025,ground:.775+r()*.025,dropX:landing,
             fallHeight:1.04+r()*.08,fallTime:guestLife*.22,landTime:guestLife*.065,
             dashTime:guestLife*.175,turnTime:guestLife*.075,dashDist:.105+r()*.035,flops:false,bounce:.045,
-            drift:.10,tilt:.30});
+            drift:.10,tilt:.30,guestPlan:this.guestFactor>0?this.guestPlan:'auto',guestEnabled:this.guestFactor>0});
+          // Default routing is identical to 2.17. Other plans move the toy
+          // through the scene in real depth, not by painting a halo or fading it.
+          const baseLife=FlockPhysics.guestDuration(S,1);
+          if(this.guestFactor>1){
+            const boost=this.guestFactor-1;
+            p.fallTime=Math.min(p.fallTime,baseLife*.22)*(1-.24*boost);
+            p.dashTime=Math.min(p.guestLife*.26,p.dashTime+p.guestLife*.035*boost);
+            p.landTime=Math.min(p.landTime,baseLife*.065);
+            p.turnTime=Math.min(p.turnTime,baseLife*.075);
+          }
+          p.dashHops=Math.max(1,Math.round(p.dashTime/(baseLife*.175)*2));
+          p.exitHops=Math.max(1,Math.round((p.guestLife-p.fallTime-p.landTime-p.dashTime-p.turnTime)/(baseLife*.465)*5));
+          if(p.guestPlan==='far'){p.ground=.67+(p.ground-.775)*.45;p.w*=.77;p.lane=0;}
+          if(p.guestPlan==='middle'){p.lane=1;}
+          if(p.guestPlan==='front'){p.ground=.91+(p.ground-.775)*.28;p.w*=1.08;p.lane=2;}
         }
         this.items.push(p);this.stats[type==='drop'?'topEntries':'sideEntries']++;
         if(type==='drop'){this.stats.floorHits++;if(p.guest)this.stats.hops++;else if(p.flops)this.stats.flops++;else this.stats.rolls++}
@@ -86,9 +107,9 @@
         // and no prolonged foreground hold. Just a few tenths of a second
         // explicitly above the flock, so an attentive viewer can spot the hat.
         const F=Math.max(.025,p.fallTime),L=Math.max(.025,p.landTime),A=Math.max(.025,p.dashTime),T=Math.max(.025,p.turnTime),
-          frontGround=.858,mid=p.ground,landX=p.dropX+dir*.018,turnX=landX+dir*p.dashDist,
+          frontGround=p.guestPlan==='far'?.705:p.guestPlan==='middle'?.815:p.guestPlan==='front'?.935:.858,mid=p.ground,exitGround=p.guestPlan==='far'?.63:p.guestPlan==='middle'?.745:p.guestPlan==='front'?.88:.69,landX=p.dropX+dir*.018,turnX=landX+dir*p.dashDist,
           exit=dir<0?1.26:-.26;
-        highlight=t>=F-.055&&t<F+L+Math.min(.16,A*.28);
+        highlight=p.guestEnabled&&(p.guestPlan==='front'||(p.guestPlan==='auto'&&t>=F-.055&&t<F+L+Math.min(.16,A*.28)));
         if(t<F){
           const q=clamp(t/F);
           ground=frontGround;x=p.dropX-dir*.105*(1-q);altitude=p.fallHeight*(1-q*q);
@@ -97,7 +118,7 @@
           const q=clamp((t-F)/L);ground=frontGround;x=lerp(p.dropX,landX,q);
           altitude=p.bounce*Math.sin(Math.PI*q);action='land';phase=q;landed=true;powder=(1-q)*.65;
         }else if(t<F+L+A){
-          const q=clamp((t-F-L)/A),hop=mod(q*2,1);
+          const q=clamp((t-F-L)/A),hop=mod(q*p.dashHops,1);
           ground=lerp(frontGround,mid,smooth(.20,1,q));x=lerp(landX,turnX,q*(2-q));
           altitude=.075*4*hop*(1-hop);action='hop';phase=hop;angle=-dir*.085*Math.sin(Math.PI*hop);
           powder=.20*(1-smooth(0,.12,hop));
@@ -108,9 +129,9 @@
           action='turn';phase=q;angle=dir*.12*Math.sin(2*Math.PI*q);
         }else{
           const q=clamp((t-F-L-A-T)/Math.max(.035,p.guestLife-F-L-A-T)),
-            hop=mod(q*5,1);
-          ground=lerp(mid,.69,smooth(0,1,q));
-          x=lerp(turnX,exit,q*q*(2-q));altitude=(.065-.025*q)*4*hop*(1-hop);
+            hop=mod(q*p.exitHops,1);
+          ground=lerp(mid,exitGround,smooth(0,1,q));
+          x=lerp(turnX,exit,lerp(q*q*(2-q),q*q*q,Math.max(0,this.guestFactor-1)*.70));altitude=(.065-.025*q)*4*hop*(1-hop);
           flip=!p.flip;action='hop';phase=hop;angle=dir*.07*Math.sin(Math.PI*hop);
           powder=.12*(1-smooth(0,.12,hop));
         }

@@ -154,3 +154,14 @@ canvas{touch-action:pan-y}
 #bgSettings .setting{margin-top:5px}
 #bgProgress{width:100%;height:7px;accent-color:var(--blue);display:block}
 #bgMaskStatus{min-height:1em}
+
+/* Cameo-only controls, compact and independent of the flock. */
+.guest-settings{border-top:1px solid #354354;margin-top:8px;padding:8px 0 2px}
+.guest-settings summary{font-size:14px;font-weight:700;cursor:pointer;min-height:27px}
+.guest-settings summary span{float:right;color:#9acdf5;font-weight:500;font-size:12px}
+.guest-hats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:3px 0 7px}
+.guest-hats button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0}
+.guest-hats img{width:28px;height:29px;object-fit:contain;flex:none}
+.guest-hats button.selected{background:#a9d8ff;color:#152637;border-color:#a9d8ff}
+.guest-plan-row select{max-width:70%;min-height:34px;background:#243348;color:#edf6ff;border:1px solid #43566f;border-radius:8px;padding:4px 7px;font:inherit;font-size:12px;color-scheme:dark}
+.guest-note{margin-top:0}

@@ -81,3 +81,6 @@ codec, segmentation and snap tests on actual Android hardware.
 
 ### 2.17
 - Enhance the single festive guest plush with black leather chest straps, metal rings, studs and more visible linked cuffs while retaining its black Santa hat and the subtle 2.16 cameo choreography.
+
+### 2.18
+- Cameo controls in Finale: black leather or traditional red Santa hat, 0–200% route duration (0% turns the cameo into a normal sheep), and automatic/far/middle/front depth. Default retains 2.17 movement; the preview and export share the selected choreography and sound cues.

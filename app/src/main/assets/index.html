@@ -130,6 +130,23 @@
             <input id="sheepSize" type="range" min="75" max="145" step="5" value="100">
             <button id="previewFinal" class="secondary" type="button">▶ Смотреть финал</button>
             <p class="final-note" id="finalNote"></p>
+            <details id="guestSettings" class="guest-settings" open>
+              <summary>Особая овечка <span id="guestSummary">100% · Авто</span></summary>
+              <div class="setting"><label>Шапка</label></div>
+              <div class="guest-hats" role="group" aria-label="Шапка особой овечки">
+                <button id="guestHatBlack" type="button" class="secondary selected" aria-pressed="true"><img src="lamb-guest-plush.webp" alt="">Чёрная</button>
+                <button id="guestHatSanta" type="button" class="secondary" aria-pressed="false"><img src="lamb-guest-santa.webp" alt="">Санта</button>
+              </div>
+              <div class="setting"><label for="guestVisibility">Время появления</label><output id="guestVisibilityText">100%</output></div>
+              <input id="guestVisibility" type="range" min="0" max="200" step="25" value="100">
+              <p class="final-note guest-note" id="guestDurationNote">100% — как раньше; 0% — без пасхалки.</p>
+              <div class="setting guest-plan-row"><label for="guestPlan">План</label><select id="guestPlan">
+                <option value="auto" selected>Авто (как раньше)</option>
+                <option value="far">Дальний</option>
+                <option value="middle">Средний</option>
+                <option value="front">Передний</option>
+              </select></div>
+            </details>
           </div>
         </div>
         <div id="soundPanel" hidden>

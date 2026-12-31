@@ -102,7 +102,7 @@
       if(!this.active||!this.buffers||!Number.isFinite(t))return;
       const key=c.finalOn?c.finalStart+'|'+c.finalDuration+'|'+c.layout.length:'off';
       const jumped=this.lastTime!==null&&(t<this.lastTime-.06||t-this.lastTime>.55);
-      if(jumped||key!==this.key){this.resetClock();this.key=key;this.events=makeBleats(c)}
+      if(jumped||key!==this.key||(c.finalOn&&this.layoutRef!==c.layout)){this.resetClock();this.key=key;this.layoutRef=c.layout;this.events=makeBleats(c)}
       if(!this.wind)this.startWind(t);
       const now=this.context.currentTime;
       for(const event of this.events){

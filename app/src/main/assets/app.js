@@ -8,7 +8,7 @@ let cameraStream=null, facing='user', micEnabled=true, state='idle', mode=null, 
 let audioContext=null, importAudioNode=null, importAudioDestination=null, importAudioInput=null, importAudioLimiter=null, requestedVideo=0;
 let triggerMode='auto', selectedSnowTime=0, editorPlaying=false, effectStartTime=null, exportOnset=null, editorStartToken=0, editorStarting=false;
 let autoTime=null, snapCandidates=[], audioPeaks=null, scanState='waiting', scanError='';
-let finalEnabled=false;
+let finalEnabled=false,guestHat='black',guestSantaFailed=false;
 let bgPhoto=null,bgPhotoURL=null,bgDrawable=null,bgPhotoRequest=0,bgRenderZoom=1.05,motionJob=null,motionPath=null,motionError='';
 
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
@@ -27,6 +27,17 @@ function updateFinalUI(){
   $('finalDurationText').value=String(Math.round(finalSeconds()*10)/10).replace('.',',')+' с';
   $('sheepCountText').value=$('sheepCount').value;
   $('sheepSizeText').value=$('sheepSize').value+'%';
+  const percent=Number($('guestVisibility').value),plan=$('guestPlan').value,off=percent===0;
+  $('guestVisibilityText').value=percent+'%';
+  $('guestSummary').textContent=off?'Выкл.':percent+'% · '+({auto:'Авто',far:'Дальний',middle:'Средний',front:'Передний'}[plan]);
+  const guestSeconds=SheepEngine.guestSeconds(finalSeconds(),percent/100);
+  $('guestDurationNote').textContent=off?'Вместо пасхалки — обычная овечка.':'Маршрут ≈ '+guestSeconds.toFixed(1).replace('.',',')+' с (вход и выход). Ограничено длиной финала.';
+  const locked=state==='done'||state==='loading'||state==='processing'||state==='recording';
+  for(const [id,hat] of [['guestHatBlack','black'],['guestHatSanta','santa']]){
+    $(id).classList.toggle('selected',guestHat===hat);$(id).setAttribute('aria-pressed',String(guestHat===hat));
+    $(id).disabled=locked||off||(hat==='santa'&&guestSantaFailed);
+  }
+  $('guestPlan').disabled=locked||off;$('guestVisibility').disabled=locked;
   $('finalNote').textContent='Начало: '+fmtFine(finalStart())+'.'+(onsetTime()===null?' Без выбранного начала снега будет только финал.':'');
   if(state==='ready'&&mode==='import')start.disabled=!canExport();
 }
@@ -101,6 +112,11 @@ $('finalToggle').addEventListener('click',()=>{
 $('finalDuration').addEventListener('input',()=>{sheepEngine.reset();updateFinalUI();syncTimeline()});
 $('sheepCount').addEventListener('input',updateFinalUI);
 $('sheepSize').addEventListener('input',updateFinalUI);
+function applyGuestSettings(){sheepEngine.setGuestOptions(guestHat,Number($('guestVisibility').value)/100,$('guestPlan').value);updateFinalUI()}
+$('guestHatBlack').addEventListener('click',()=>{guestHat='black';applyGuestSettings()});
+$('guestHatSanta').addEventListener('click',()=>{if(!guestSantaFailed){guestHat='santa';applyGuestSettings()}});
+$('guestVisibility').addEventListener('input',applyGuestSettings);
+$('guestPlan').addEventListener('change',applyGuestSettings);
 $('previewFinal').addEventListener('click',()=>{
   if(state!=='ready'||mode!=='import'||!finalEnabled)return;
   stopEditor();sheepEngine.reset();seekEditor(finalStart());$('playPreview').click();
@@ -207,6 +223,7 @@ const snowEngine=new SnowEngine(SIZE);
 const sheepSprite=new Image();sheepSprite.src='lamb-plush.webp';
 const sheepEngine=new SheepEngine(SIZE,sheepSprite);
 const guestSprite=new Image();sheepEngine.altSprite=guestSprite;guestSprite.src='lamb-guest-plush.webp';
+const guestSantaSprite=new Image();sheepEngine.santaSprite=guestSantaSprite;guestSantaSprite.src='lamb-guest-santa.webp';
 const winterField=new Image();winterField.src='winter-field.webp';sheepEngine.scene=winterField;
 const soundEngine=new SoundEngine();
 function getAudioContext(){
@@ -227,6 +244,8 @@ async function preparePreviewEffects(){
 sheepSprite.addEventListener('load',()=>{updateFinalUI()});
 guestSprite.addEventListener('load',()=>{updateFinalUI()});
 guestSprite.addEventListener('error',()=>{sheepEngine.altSprite=null;updateFinalUI()});
+guestSantaSprite.addEventListener('load',updateFinalUI);
+guestSantaSprite.addEventListener('error',()=>{guestSantaFailed=true;sheepEngine.santaSprite=null;if(guestHat==='santa')guestHat='black';applyGuestSettings()});
 sheepSprite.addEventListener('error',()=>{finalEnabled=false;updateFinalUI();message('Не удалось загрузить эффект овечек.',true)});
 // Everything runs inside the local app: no microphone samples or frames leave the device.
 let triggerAt=null, previewEnabled=false, previewSnowStart=0, snapCtx=null, snapInput=null, snapAnalyser=null, snapGain=null, snapBaseline=.005, snapTimeSamples=null, snapFreqSamples=null;
@@ -608,6 +627,7 @@ function setState(next){
   flip.hidden=mode!=='camera';flip.disabled=!ready;mic.disabled=rec||pending||done;
   density.disabled=done||pending||rec; background.disabled=done||pending||rec; ramp.disabled=done||pending||rec;
   $('finalToggle').disabled=done||pending||rec;$('finalDuration').disabled=done||pending||rec;$('sheepCount').disabled=done||pending||rec;$('sheepSize').disabled=done||pending||rec;
+  updateFinalUI();
   $('windVolume').disabled=done||pending||rec;$('sheepVolume').disabled=done||pending||rec;
   for(const id of ['chooseBg','removeBg','bgMotion','bgMotionStrength','bgZoom','bgBlur','bgInFinal'])$(id).disabled=done||pending||rec;
   $('inputs').hidden=state!=='idle'; $('effects').hidden=done||rec||state==='idle'||state==='loading';

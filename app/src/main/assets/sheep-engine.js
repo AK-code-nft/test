@@ -51,12 +51,23 @@
       this.noiseFields=[{n:9,values:Float32Array.from({length:81},()=>r()*2-1)},
                         {n:23,values:Float32Array.from({length:529},()=>r()*2-1)}];
       this.clouds=Array.from({length:23},()=>({x:r(),y:r(),phase:r()*6.28,scale:.32+r()*.48,speed:.5+r()*.7,opacity:.2+r()*.22}));
-      this.layouts=new Map();
+      this.layouts=new Map();this.guestHat='black';this.guestFactor=1;this.guestPlan='auto';
     }
     reset(){}
     newCostumeSeed(){this.costumeSeed=Math.random();this.layouts.clear()}
-    ready(){const usable=s=>!!(s&&(s.naturalWidth||s.width)>0&&s.complete!==false);return usable(this.sprite)&&(!this.altSprite||usable(this.altSprite))}
+    setGuestOptions(hat,factor,plan){
+      this.guestHat=hat==='santa'?'santa':'black';
+      this.guestFactor=clamp(Number.isFinite(factor)?factor:1,0,2);
+      this.guestPlan=['far','middle','front'].includes(plan)?plan:'auto';
+    }
+    guestImage(){return this.guestHat==='santa'?this.santaSprite:this.altSprite}
+    ready(){const usable=s=>!!(s&&(s.naturalWidth||s.width)>0&&s.complete!==false),guest=this.guestImage();return usable(this.sprite)&&((this.guestFactor??1)===0||!guest||usable(guest))}
+    static guestSeconds(seconds,factor=1){
+      const Physics=root.FlockPhysics||(typeof require!=='undefined'?require('./flock-physics.js'):null);
+      return Physics.guestDuration(Math.max(.05,seconds)-SheepEngine.sweepSeconds(seconds),factor);
+    }
     costumeIndex(count,seconds=5){
+      if((this.guestFactor??1)===0)return -1;
       const guest=this.choreography(count,seconds).items.find(p=>p.guest);
       return guest?guest.i:-1;
     }
@@ -129,10 +140,10 @@
     }
     choreography(count,seconds=5){
       count=Math.round(clamp(count,8,42));
-      const dur=Math.max(.05,seconds||5),key=count+'|'+Math.round(dur*1000);
+      const dur=Math.max(.05,seconds||5),factor=this.guestFactor??1,plan=this.guestPlan??'auto',key=count+'|'+Math.round(dur*1000)+'|'+factor+'|'+plan;
       if(!this.layouts.has(key)){
         const Physics=root.FlockPhysics||(typeof require!=='undefined'?require('./flock-physics.js'):null);
-        const sim=new Physics(count,dur-SheepEngine.sweepSeconds(dur),Math.floor(this.costumeSeed*4294967295));
+        const sim=new Physics(count,dur-SheepEngine.sweepSeconds(dur),Math.floor(this.costumeSeed*4294967295),{factor,plan});
         this.layouts.set(key,sim);
         // Avoid retaining simulations for every slider position.
         while(this.layouts.size>4)this.layouts.delete(this.layouts.keys().next().value);
@@ -148,8 +159,8 @@
       const data=root.PlushAtlas||(typeof require!=='undefined'?require('./lamb-plush.js'):null);
       if(!data)return;
       const N=this.size,hero=action==='idle'||action==='sitdown'||action==='sit';
-      const useGuest=!!(special&&this.altSprite);
-      const frame=data[useGuest?'guest':hero?'front':variant%3===0?'profile':'threeQuarter'];
+      const guest=this.guestImage(),useGuest=!!(special&&guest);
+      const frame=data[useGuest?(this.guestHat==='santa'?'guestSanta':'guest'):hero?'front':variant%3===0?'profile':'threeQuarter'];
       const q=clamp(phase),wave=2*Math.PI*phase;
       let r=angle,sy=scaleY,sx=turnScale,lift=altitude;
       if(hero){
@@ -186,7 +197,7 @@
       ctx.drawImage(this.shadow,px-shade*.5,gy-Math.max(2,w*N*.045),shade,Math.max(4,w*N*.19));ctx.restore();
       ctx.save();ctx.globalAlpha=clamp(opacity);ctx.translate(px,foot-support);
       ctx.rotate(r);ctx.scale(flip?-1:1,1);
-      ctx.drawImage(useGuest?this.altSprite:this.sprite,frame.x,frame.y,frame.w,frame.h,-ww*.5,-hh*.5,ww,hh);ctx.restore();
+      ctx.drawImage(useGuest?guest:this.sprite,frame.x,frame.y,frame.w,frame.h,-ww*.5,-hh*.5,ww,hh);ctx.restore();
     }
     meadow(ctx,reveal,scenePainter=null){
       // The meadow appears only after the snow curtain has fully concealed
